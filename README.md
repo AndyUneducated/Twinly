@@ -1,0 +1,190 @@
+<div align="center">
+
+<img src="docs/images/icon.png" width="128" alt="Twinly icon">
+
+# Twinly
+
+**Run a second, fully separate copy of a Mac app: two Claude accounts, a work and a personal Cursor, two WeChat logins. Lives in the menu bar.**
+
+![Swift](https://img.shields.io/badge/Swift-6-F05138?logo=swift&logoColor=white)
+![SwiftUI](https://img.shields.io/badge/SwiftUI-MenuBarExtra%20%7C%20Observation-0A84FF?logo=swift&logoColor=white)
+![AppKit](https://img.shields.io/badge/AppKit-NSWorkspace-555555?logo=apple&logoColor=white)
+![Security](https://img.shields.io/badge/Security.framework-codesign-555555?logo=apple&logoColor=white)
+![macOS](https://img.shields.io/badge/macOS-15%2B-000000?logo=apple&logoColor=white)
+![Xcode](https://img.shields.io/badge/Xcode-27-1575F9?logo=xcode&logoColor=white)
+![XcodeGen](https://img.shields.io/badge/XcodeGen-project.yml-6E5494)
+![Swift Testing](https://img.shields.io/badge/Swift%20Testing-34%20tests-34C759)
+![Version](https://img.shields.io/badge/version-0.1.0-0A84FF)
+[![Tests](https://github.com/AndyUneducated/Twinly/actions/workflows/ci.yml/badge.svg)](https://github.com/AndyUneducated/Twinly/actions/workflows/ci.yml)
+
+<img src="docs/images/menu.png" width="320" alt="Twinly menu">&nbsp;&nbsp;&nbsp;<img src="docs/images/add.png" width="300" alt="Add a twin">
+
+</div>
+
+---
+
+## ✨ Features
+
+- 👯 **Twins, not hacks**: each twin has its own accounts, settings, cookies and history. The original app is never modified.
+- 🧠 **Picks the method for you**: Twinly looks inside the app and chooses how to isolate it (see [How it works](#-how-it-works)).
+- 🚀 **Launch from anywhere**: every twin is a real app in `~/Applications/Twinly`, so it works from the menu bar, Spotlight, Launchpad and the Dock.
+- 🏷️ **Easy to tell apart**: twins get the original icon with a coloured badge (`2`, `W` for "Work", …).
+- 🟢 **Live status**: see which twins are running; click a running twin to bring it forward.
+- 🔄 **Update aware**: when a copied app (such as WeChat) updates, Twinly offers a one-click rebuild that keeps your data.
+- 🧹 **Clean removal**: deleting a twin removes its launcher and, if you want, moves its data to the Bin.
+
+## ✅ Tested apps
+
+| App | Method | Result |
+|---|---|---|
+| Claude (desktop) | Separate data folder | ✅ Runs next to the original, separate login |
+| Cursor | Separate data folder + extensions folder | ✅ Runs next to the original, separate settings and extensions |
+| Google Chrome | Separate data folder | ✅ Runs next to the original, separate profile set |
+| WeChat 4.2 | Sandboxed copy | ✅ Runs next to the original, separate sandbox container |
+
+Most Electron apps (Slack, Discord, Notion, VS Code…) and Chromium browsers (Edge, Brave, Arc…) use the same method as Claude and Chrome and should work the same way.
+
+## 🧭 How it works
+
+Twinly classifies each app by what is inside its bundle, then uses the matching isolation method:
+
+```mermaid
+flowchart TD
+    A[Pick an app] --> B{Electron Framework<br/>inside?}
+    B -- yes --> D[Separate data folder]
+    B -- no --> C{Chromium framework<br/>with helper apps?}
+    C -- yes --> D
+    C -- no --> E{App Sandbox<br/>entitlement?}
+    E -- yes --> F[Sandboxed copy]
+    E -- no --> G[Not supported]
+
+    D --> D1["Launcher app runs the original with<br/>--user-data-dir=…/Profiles/id"]
+    F --> F1["Re-signed copy with a new bundle ID<br/>gets its own ~/Library/Containers/bundle-id"]
+    G --> G1[Use a separate macOS user]
+```
+
+### 📁 Separate data folder (Electron and Chromium apps)
+
+Chromium and Electron keep every piece of state (logins, cookies, settings, caches) in one *user data directory* and accept `--user-data-dir` to move it. A second process pointed at a different folder is a completely separate app instance. The app on disk is untouched, so updates keep working.
+
+VS Code forks such as Cursor also get `--extensions-dir`, so extensions are separate too.
+
+### 📦 Sandboxed copy (App Store style apps such as WeChat)
+
+Sandboxed apps refuse a second instance, and macOS stores their data in a container named after the bundle identifier. So Twinly builds a copy with a new identity:
+
+```mermaid
+flowchart LR
+    A[ditto copy<br/>of the app] --> B["New bundle ID<br/>….twinly.id"]
+    B --> C[Remove PlugIns,<br/>store receipt,<br/>provisioning profile]
+    C --> D[Keep sandbox and app group,<br/>drop team-bound entitlements]
+    D --> E[Write badged icon]
+    E --> F[Ad hoc codesign<br/>outer bundle]
+    F --> G[Register with<br/>Launch Services]
+```
+
+Things that turned out to matter, found while testing WeChat 4.2:
+
+- **Team-bound entitlements must go.** `com.apple.developer.*`, the application identifier and keychain groups need the vendor's provisioning profile; macOS won't launch an ad hoc app that claims them.
+- **The app group must stay unchanged.** WeChat derives its internal IPC channel names from it and crashes at launch if it is renamed. Each copy still gets its own sandbox container, which is where WeChat keeps its data.
+- **Only the outer bundle is re-signed.** Nested frameworks keep the vendor's signatures; the ad hoc signature has no hardened-runtime library validation, so they still load.
+
+## 🏗️ Architecture
+
+```mermaid
+flowchart TB
+    subgraph App["Twinly.app (SwiftUI, menu bar)"]
+        MV[MenuView<br/>TwinRow]
+        AV[AddTwinView]
+        M[TwinlyModel<br/>@Observable]
+        MV --> M
+        AV --> M
+    end
+
+    subgraph Core["TwinlyCore (Swift package)"]
+        AI[AppInspector<br/>classify bundle]
+        AC[AppCatalog<br/>installed apps]
+        LP[LaunchPlanner<br/>what to start]
+        BB[BundleBuilder<br/>launcher or clone]
+        RT[TwinRuntime<br/>open / find / quit]
+        ST[TwinStore<br/>twins.json]
+    end
+
+    subgraph OS["macOS"]
+        LS[Launch Services<br/>NSWorkspace]
+        CS[codesign / ditto]
+        FS["~/Applications/Twinly<br/>~/Library/Application Support/Twinly<br/>~/Library/Containers"]
+    end
+
+    M --> AC & LP & BB & RT & ST
+    AC --> AI
+    BB --> LP
+    RT --> LS
+    BB --> CS
+    BB --> FS
+    ST --> FS
+```
+
+`TwinlyCore` holds all the logic and has no UI, so it is tested on its own. The app layer is views plus one observable model.
+
+### Telling a twin apart from the original
+
+A data-folder twin runs the *same executable* as the original app, so Twinly reads each process's command line (`sysctl(KERN_PROCARGS2)`) and looks for its own `--user-data-dir`. A copied twin is found by its executable path.
+
+### Where things live
+
+| What | Where |
+|---|---|
+| Twin list | `~/Library/Application Support/Twinly/twins.json` |
+| Data of a data-folder twin | `~/Library/Application Support/Twinly/Profiles/<id>` |
+| Data of a copied twin | `~/Library/Containers/<bundle id>.twinly.<id>` |
+| Launchable twin apps | `~/Applications/Twinly/<name>.app` |
+
+## ⚠️ Known limitations
+
+- **Start order for data-folder twins.** The twin and the original share one bundle ID, so while only the twin runs, clicking the original's Dock icon brings the *twin* forward. Open the original first, or use **⋯ → Open Original** in Twinly.
+- **Copied apps don't self-update.** When the original updates, the twin shows **Update**; click it to rebuild. Your data is kept.
+- **Copies are modified apps.** Some vendors may not allow modified copies. Use the sandboxed-copy method at your own risk.
+- **Sandbox containers are protected by macOS.** Twinly can't delete a copied twin's container itself; it shows it in Finder so you can move it to the Bin.
+- **Native, non-sandboxed apps** have no generic isolation hook. A separate macOS user account is the reliable option there.
+
+## 🛠️ Build
+
+Requirements: macOS 15+, Xcode 27, [XcodeGen](https://github.com/yonaskolb/XcodeGen) (`brew install xcodegen`).
+
+```bash
+scripts/build.sh --install
+```
+
+This generates the Xcode project, builds a Release copy, and installs it to `/Applications`. Twinly is signed ad hoc ("Sign to Run Locally"), so no Apple developer account is needed.
+
+For development:
+
+```bash
+xcodegen generate && open Twinly.xcodeproj
+```
+
+## 🧪 Tests
+
+```bash
+cd Packages/TwinlyCore && swift test
+```
+
+32 unit and integration tests cover app classification, launch plans, entitlement and Info.plist rewriting, launcher scripts, the process-argument parser, storage, and building real signed launcher and clone bundles. Tests for specific installed apps skip themselves when the app is missing.
+
+2 end-to-end tests launch real twins of Claude, Cursor, Chrome and WeChat next to the originals, check that each is detected and isolated, then quit only the twins. They open windows, so they only run on request:
+
+```bash
+cd Packages/TwinlyCore && TWINLY_E2E=1 swift test --filter EndToEnd
+```
+
+```text
+Packages/TwinlyCore/
+├── Sources/TwinlyCore/   AppInspector, AppCatalog, LaunchPlanner, BundleBuilder,
+│                         TwinRuntime, TwinStore, BadgeIcon, ProcessArguments
+└── Tests/TwinlyCoreTests/ CoreTests, IntegrationTests, EndToEndTests
+Twinly/                   SwiftUI app: menu, Add window, model, dialogs
+scripts/                  build.sh, make-icon.swift, window-shot.swift
+```
+
+`Twinly --preview` opens the menu and the Add window as normal windows; `scripts/window-shot.swift` captures them (that is how the screenshots above were made).

@@ -1,0 +1,35 @@
+name: Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  test:
+    name: Unit tests and app build
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Select the latest stable Xcode
+        uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: latest-stable
+
+      - name: Show toolchain
+        run: xcodebuild -version && swift --version
+
+      # Tests that need Claude, Cursor, Chrome or WeChat installed skip themselves here.
+      - name: Core tests
+        working-directory: Packages/TwinlyCore
+        run: swift test
+
+      - name: Build the app
+        run: |
+          brew install xcodegen
+          xcodegen generate
+          set -o pipefail
+          xcodebuild -project Twinly.xcodeproj -scheme Twinly -configuration Release \
+            -derivedDataPath build/DerivedData build | grep -E "error:|BUILD"
