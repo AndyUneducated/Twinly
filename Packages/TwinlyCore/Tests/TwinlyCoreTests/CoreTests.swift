@@ -1,0 +1,200 @@
+import Foundation
+import Testing
+@testable import TwinlyCore
+
+@Suite("App inspection")
+struct InspectionTests {
+    @Test func electronAppIsDetected() throws {
+        let fx = try Fixtures(); defer { fx.cleanUp() }
+        let app = try fx.makeApp("Chatty", bundleID: "com.example.chatty", frameworks: ["Electron Framework.framework"])
+        let info = try AppInspector.inspect(app)
+        #expect(info.kind == .electron)
+        #expect(info.strategy == .dataDirectory)
+        #expect(info.name == "Chatty")
+        #expect(info.version == "1.2.3")
+        #expect(info.executableURL.lastPathComponent == "Chatty")
+    }
+
+    @Test func chromiumBrowserIsDetected() throws {
+        let fx = try Fixtures(); defer { fx.cleanUp() }
+        let app = try fx.makeApp("Browser", bundleID: "com.example.browser", chromiumFramework: "Browser Framework.framework")
+        #expect(try AppInspector.inspect(app).kind == .chromium)
+    }
+
+    @Test func frameworkWithoutHelpersIsNotChromium() throws {
+        let fx = try Fixtures(); defer { fx.cleanUp() }
+        let app = try fx.makeApp("Plain", bundleID: "com.example.plain", frameworks: ["Sparkle Framework.framework"])
+        #expect(try AppInspector.inspect(app).kind == .native)
+    }
+
+    @Test func vscodeFamilyIsDetected() throws {
+        let fx = try Fixtures(); defer { fx.cleanUp() }
+        let app = try fx.makeApp("Editor", bundleID: "com.example.editor",
+                                 frameworks: ["Electron Framework.framework"], vscodeProduct: true)
+        #expect(try AppInspector.inspect(app).isVSCodeFamily)
+    }
+
+    @Test func sandboxEntitlementMeansSandboxed() {
+        let sandbox: [String: PropertyListValue] = ["com.apple.security.app-sandbox": .bool(true)]
+        let kind = AppInspector.classify(bundle: URL(filePath: "/nonexistent.app"), entitlements: sandbox)
+        #expect(kind == .sandboxed)
+        #expect(IsolationStrategy.for(kind) == .bundleClone)
+    }
+
+    @Test func electronWinsOverSandbox() throws {
+        let fx = try Fixtures(); defer { fx.cleanUp() }
+        let app = try fx.makeApp("StoreElectron", bundleID: "com.example.se", frameworks: ["Electron Framework.framework"])
+        let kind = AppInspector.classify(bundle: app, entitlements: ["com.apple.security.app-sandbox": .bool(true)])
+        #expect(kind == .electron)
+    }
+
+    @Test func rejectsNonApps() {
+        #expect(throws: InspectionError.self) { try AppInspector.inspect(URL(filePath: "/tmp/file.txt")) }
+    }
+}
+
+@Suite("Launch planning")
+struct LaunchPlanTests {
+    let paths = TwinlyPaths(supportDirectory: URL(filePath: "/S"), applicationsDirectory: URL(filePath: "/A"))
+
+    @Test func dataDirectoryTwinGetsItsOwnFolder() throws {
+        let twin = Twin(name: "Claude 2", source: .sample(kind: .electron, name: "Claude", path: "/Applications/Claude.app"))
+        let plan = try LaunchPlanner.plan(for: twin, paths: paths)
+        let profile = "/S/Profiles/\(twin.id.uuidString)"
+        #expect(plan.appURL.path == "/Applications/Claude.app")
+        #expect(plan.arguments == ["--user-data-dir=\(profile)"])
+        #expect(plan.createsNewInstance)
+        #expect(plan.identifyingArgument == "--user-data-dir=\(profile)")
+        #expect(plan.executableURL.path == "/Applications/Claude.app/Contents/MacOS/Claude")
+    }
+
+    @Test func vscodeFamilyAlsoSeparatesExtensions() throws {
+        let twin = Twin(name: "Cursor 2", source: .sample(kind: .electron, name: "Cursor", vscode: true))
+        let plan = try LaunchPlanner.plan(for: twin, paths: paths)
+        #expect(plan.arguments.count == 2)
+        #expect(plan.arguments[1] == "--extensions-dir=/S/Profiles/\(twin.id.uuidString)/extensions")
+    }
+
+    @Test func cloneTwinLaunchesTheCopy() throws {
+        let twin = Twin(name: "WeChat Work", source: .sample(kind: .sandboxed, name: "WeChat"))
+        let plan = try LaunchPlanner.plan(for: twin, paths: paths)
+        #expect(plan.appURL.path == "/A/WeChat Work.app")
+        #expect(plan.arguments.isEmpty)
+        #expect(!plan.createsNewInstance)
+        #expect(plan.identifyingArgument == nil)
+        #expect(plan.executableURL.path == "/A/WeChat Work.app/Contents/MacOS/WeChat")
+    }
+
+    @Test func unsupportedTwinThrows() {
+        let twin = Twin(name: "X", source: .sample(kind: .native))
+        #expect(throws: LaunchPlanError.self) { try LaunchPlanner.plan(for: twin, paths: paths) }
+    }
+
+    @Test func launcherScriptQuotesPaths() throws {
+        let plan = LaunchPlan(
+            appURL: URL(filePath: "/Applications/It's App.app"),
+            arguments: ["--user-data-dir=/Users/me/Library/Application Support/Twinly/P"],
+            createsNewInstance: true,
+            executableURL: URL(filePath: "/x"),
+            identifyingArgument: nil
+        )
+        let script = BundleBuilder.launcherScript(for: plan)
+        #expect(script.hasPrefix("#!/bin/sh\n"))
+        #expect(script.contains(#"exec /usr/bin/open -n -a '/Applications/It'\''s App.app' --args '--user-data-dir=/Users/me/Library/Application Support/Twinly/P'"#))
+    }
+}
+
+@Suite("Clone identity")
+struct CloneTests {
+    @Test func teamBoundEntitlementsAreDropped() {
+        let source: [String: PropertyListValue] = [
+            "com.apple.security.app-sandbox": .bool(true),
+            "com.apple.security.application-groups": .array([.string("TEAM.com.vendor.app")]),
+            "com.apple.security.network.client": .bool(true),
+            "com.apple.application-identifier": .string("TEAM.com.vendor.app"),
+            "com.apple.developer.team-identifier": .string("TEAM"),
+            "com.apple.developer.associated-domains": .array([.string("webcredentials:x")]),
+            "keychain-access-groups": .array([.string("TEAM.com.vendor.app")]),
+        ]
+        let result = BundleBuilder.cloneEntitlements(source)
+        #expect(Set(result.keys) == [
+            "com.apple.security.app-sandbox",
+            "com.apple.security.application-groups",
+            "com.apple.security.network.client",
+        ])
+        // The app group must survive unchanged: WeChat crashes if it is renamed.
+        #expect(result["com.apple.security.application-groups"] == .array([.string("TEAM.com.vendor.app")]))
+    }
+
+    @Test func cloneInfoGetsNewIdentity() {
+        let twin = Twin(name: "WeChat Work", source: .sample(kind: .sandboxed, bundleID: "com.tencent.xinWeChat"))
+        let info = BundleBuilder.cloneInfo(
+            ["CFBundleIdentifier": "com.tencent.xinWeChat", "CFBundleIconName": "AppIcon", "SUFeedURL": "https://x"],
+            twin: twin
+        )
+        #expect(info["CFBundleIdentifier"] as? String == "com.tencent.xinWeChat.twinly.\(twin.shortID)")
+        #expect(info["CFBundleName"] as? String == "WeChat Work")
+        #expect(info["CFBundleIconFile"] as? String == BundleBuilder.iconFileName)
+        #expect(info["CFBundleIconName"] == nil)
+        #expect(info["SUFeedURL"] == nil)
+    }
+
+    @Test func cloneIdentifierIsStable() {
+        let id = UUID(uuidString: "ABCDEF12-3456-7890-ABCD-EF1234567890")!
+        let twin = Twin(id: id, name: "W", source: .sample(kind: .sandboxed, bundleID: "com.v.app"))
+        #expect(twin.shortID == "abcdef12")
+        #expect(twin.cloneBundleIdentifier == "com.v.app.twinly.abcdef12")
+    }
+}
+
+@Suite("Model and storage")
+struct ModelTests {
+    @Test func storeRoundTrips() throws {
+        let fx = try Fixtures(); defer { fx.cleanUp() }
+        let store = TwinStore(url: fx.paths.storeURL)
+        #expect(try store.load().isEmpty)
+        let twins = [
+            Twin(name: "Claude 2", source: .sample(kind: .electron)),
+            Twin(name: "WeChat Work", source: .sample(kind: .sandboxed)),
+        ]
+        try store.save(twins)
+        #expect(try store.load() == twins.map { var t = $0; t.createdAt = Date(timeIntervalSince1970: floor($0.createdAt.timeIntervalSince1970)); return t })
+    }
+
+    @Test func fileSafeNameStripsSlashes() {
+        #expect(Twin(name: " Work/Home: 2 ", source: .sample(kind: .electron)).fileSafeName == "Work-Home- 2")
+        #expect(Twin(name: "  ", source: .sample(kind: .electron)).fileSafeName.hasPrefix("Twin "))
+    }
+
+    @Test func badgeTextUsesLastWord() {
+        #expect(BadgeIcon.badgeText(for: "Claude 2") == "2")
+        #expect(BadgeIcon.badgeText(for: "WeChat work") == "W")
+        #expect(BadgeIcon.badgeText(for: "") == "2")
+    }
+
+    @Test func propertyListKeepsBooleansApart() {
+        let dict = PropertyListValue.dictionary(fromAny: ["a": true, "b": 1, "c": 1.5, "d": ["x"]])
+        #expect(dict["a"] == .bool(true))
+        #expect(dict["b"] == .int(1))
+        #expect(dict["c"] == .double(1.5))
+        #expect(dict["d"] == .array([.string("x")]))
+    }
+}
+
+@Suite("Process arguments")
+struct ProcessArgumentTests {
+    @Test func parsesProcargs2Layout() {
+        var buffer: [UInt8] = []
+        withUnsafeBytes(of: Int32(3)) { buffer += $0 }
+        buffer += Array("/bin/app".utf8) + [0, 0, 0]
+        buffer += Array("/bin/app".utf8) + [0]
+        buffer += Array("--user-data-dir=/tmp/a b".utf8) + [0]
+        buffer += Array("-x".utf8) + [0]
+        buffer += Array("PATH=/usr/bin".utf8) + [0] // environment follows; must be ignored
+        #expect(ProcessArguments.parse(procargs2: buffer) == ["--user-data-dir=/tmp/a b", "-x"])
+    }
+
+    @Test func readsOwnProcess() {
+        #expect(ProcessArguments.arguments(of: getpid()) != nil)
+    }
+}
