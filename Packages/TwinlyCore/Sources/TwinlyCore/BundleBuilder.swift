@@ -5,15 +5,14 @@ import Foundation
 /// Builds the launchable bundle for each twin in `~/Applications/Twinly`:
 /// - `dataDirectory` twins get a tiny launcher app that starts the original app with its own data folder.
 /// - `bundleClone` twins get a full copy of the app with a new bundle identifier, re-signed ad hoc.
-@MainActor
-public struct BundleBuilder {
+public struct BundleBuilder: Sendable {
     public var paths: TwinlyPaths
 
     public init(paths: TwinlyPaths) {
         self.paths = paths
     }
 
-    nonisolated public static let iconFileName = "TwinlyIcon"
+    public static let iconFileName = "TwinlyIcon"
 
     /// Creates or replaces the twin's bundle. Safe to call again (rebuild after an app update or a rename).
     public func build(_ twin: Twin) throws {
@@ -78,7 +77,7 @@ public struct BundleBuilder {
     }
 
     /// The launcher is a shell script so it keeps working even when Twinly itself is not running.
-    nonisolated public static func launcherScript(for plan: LaunchPlan) -> String {
+    public static func launcherScript(for plan: LaunchPlan) -> String {
         var parts = ["exec", "/usr/bin/open"]
         if plan.createsNewInstance { parts.append("-n") }
         parts += ["-a", shellQuote(plan.appURL.path)]
@@ -90,7 +89,7 @@ public struct BundleBuilder {
             + parts.joined(separator: " ") + "\n"
     }
 
-    nonisolated static func shellQuote(_ value: String) -> String {
+    static func shellQuote(_ value: String) -> String {
         "'" + value.replacingOccurrences(of: "'", with: "'\\''") + "'"
     }
 
@@ -124,7 +123,7 @@ public struct BundleBuilder {
         try Shell.run("/usr/bin/codesign", ["--force", "--sign", "-", "--entitlements", entitlementsFile.path, bundle.path])
     }
 
-    nonisolated static func cloneInfo(_ info: [String: Any], twin: Twin) -> [String: Any] {
+    static func cloneInfo(_ info: [String: Any], twin: Twin) -> [String: Any] {
         var info = info
         info["CFBundleIdentifier"] = twin.cloneBundleIdentifier
         info["CFBundleName"] = twin.name
@@ -143,7 +142,7 @@ public struct BundleBuilder {
     /// - App Sandbox stays on: that is what gives the copy its own container.
     /// - App groups are kept unchanged. Apps such as WeChat derive IPC channel names from them and crash
     ///   when the group is renamed. Each copy still gets its own sandbox container for its data.
-    nonisolated static func cloneEntitlements(_ source: [String: PropertyListValue]) -> [String: PropertyListValue] {
+    static func cloneEntitlements(_ source: [String: PropertyListValue]) -> [String: PropertyListValue] {
         source.filter { key, _ in
             !key.hasPrefix("com.apple.developer.")
                 && key != "com.apple.application-identifier"

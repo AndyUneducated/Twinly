@@ -1,0 +1,107 @@
+import SwiftUI
+import TwinlyCore
+
+/// The panel that drops down from the menu bar icon.
+struct MenuView: View {
+    @Environment(TwinlyModel.self) private var model
+    @Environment(\.openWindow) private var openWindow
+
+    var body: some View {
+        VStack(spacing: 0) {
+            header
+            Divider()
+            if model.twins.isEmpty {
+                emptyState
+            } else {
+                ScrollView {
+                    VStack(spacing: 2) {
+                        ForEach(model.twins) { twin in
+                            TwinRow(twin: twin)
+                        }
+                    }
+                    .padding(6)
+                }
+                .frame(maxHeight: 380)
+                .fixedSize(horizontal: false, vertical: true)
+            }
+            if let message = model.errorMessage {
+                ErrorBanner(message: message) { model.errorMessage = nil }
+            }
+            Divider()
+            footer
+        }
+        .frame(width: 300)
+        .onAppear { model.refreshRunning() }
+    }
+
+    private var header: some View {
+        HStack {
+            Text("Twinly").font(.headline)
+            Spacer()
+            Button(action: showAddWindow) {
+                Image(systemName: "plus")
+            }
+            .buttonStyle(.borderless)
+            .help("Add a twin")
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+    }
+
+    private var emptyState: some View {
+        VStack(spacing: 10) {
+            Image(systemName: "square.on.square.dashed")
+                .font(.system(size: 30))
+                .foregroundStyle(.secondary)
+            Text("No twins yet")
+                .font(.callout.weight(.medium))
+            Text("A twin is a second copy of an app with its own accounts and settings.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+            Button("Add a Twin…", action: showAddWindow)
+                .controlSize(.regular)
+        }
+        .padding(20)
+        .frame(maxWidth: .infinity)
+    }
+
+    private var footer: some View {
+        @Bindable var model = model
+        return HStack {
+            Toggle("Open at login", isOn: $model.launchesAtLogin)
+                .toggleStyle(.checkbox)
+                .font(.caption)
+            Spacer()
+            Button("Quit") { NSApp.terminate(nil) }
+                .buttonStyle(.borderless)
+                .font(.caption)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+    }
+
+    private func showAddWindow() {
+        openWindow(id: WindowID.add)
+        NSApp.activate()
+    }
+}
+
+private struct ErrorBanner: View {
+    let message: String
+    let dismiss: () -> Void
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 6) {
+            Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+            Text(message).font(.caption).fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+            Button(action: dismiss) { Image(systemName: "xmark") }
+                .buttonStyle(.borderless)
+                .font(.caption)
+        }
+        .padding(10)
+        .background(.orange.opacity(0.1))
+    }
+}

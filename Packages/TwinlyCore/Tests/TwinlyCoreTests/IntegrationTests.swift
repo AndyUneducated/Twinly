@@ -47,7 +47,7 @@ struct InstalledAppTests {
 
 /// Builds real bundles on disk (needs `codesign`, which every Mac has).
 @Suite("Bundle building")
-@MainActor
+
 struct BundleBuildingTests {
     @Test func launcherBundleIsCreatedAndSigned() throws {
         let fx = try Fixtures(); defer { fx.cleanUp() }

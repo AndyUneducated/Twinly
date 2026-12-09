@@ -17,7 +17,6 @@ public enum BadgeIcon {
     }
 
     /// Renders the badged icon into a bitmap of `pixels` × `pixels`. Works without a window server session.
-    @MainActor
     public static func render(sourceApp: URL, text: String, color: NSColor, pixels: Int) -> CGImage? {
         guard let rep = NSBitmapImageRep(
             bitmapDataPlanes: nil, pixelsWide: pixels, pixelsHigh: pixels,
@@ -33,8 +32,10 @@ public enum BadgeIcon {
         NSWorkspace.shared.icon(forFile: sourceApp.path)
             .draw(in: NSRect(x: 0, y: 0, width: size, height: size))
 
-        let diameter = size * 0.40
-        let badge = NSRect(x: size - diameter - size * 0.02, y: size * 0.02, width: diameter, height: diameter)
+        // Keep the badge inside the icon's rounded square (the inner ~80% of the canvas). Art that spills
+        // outside it makes macOS 26+ shrink the whole icon onto a grey plate.
+        let diameter = size * 0.36
+        let badge = NSRect(x: size * 0.88 - diameter, y: size * 0.12, width: diameter, height: diameter)
         NSColor.white.setFill()
         NSBezierPath(ovalIn: badge).fill()
         color.setFill()
@@ -49,7 +50,6 @@ public enum BadgeIcon {
     }
 
     /// Writes a badged `.icns` (256 and 512 px) for a bundle's `Resources` folder.
-    @MainActor
     public static func writeICNS(sourceApp: URL, text: String, color: NSColor, to url: URL) throws {
         let images = [256, 512].compactMap { render(sourceApp: sourceApp, text: text, color: color, pixels: $0) }
         guard !images.isEmpty,

@@ -25,8 +25,12 @@ public struct TwinlyPaths: Sendable, Equatable {
     public var storeURL: URL { supportDirectory.appending(path: "twins.json") }
 
     /// Data folder passed to `--user-data-dir` for the `dataDirectory` strategy.
+    ///
+    /// Kept short on purpose: VS Code forks put a Unix socket in this folder, and Unix socket paths are limited
+    /// to 104 bytes. When the path is too long, Cursor falls back to its default socket, and then the original
+    /// app and the twin talk to each other instead of running separately.
     public func profileDirectory(for twin: Twin) -> URL {
-        supportDirectory.appending(path: "Profiles").appending(path: twin.id.uuidString)
+        supportDirectory.appending(path: "Profiles").appending(path: twin.shortID)
     }
 
     /// The launchable bundle for a twin: a small launcher, or the clone itself.

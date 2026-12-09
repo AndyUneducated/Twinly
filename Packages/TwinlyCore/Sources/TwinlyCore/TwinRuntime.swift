@@ -27,6 +27,30 @@ public enum TwinRuntime {
         _ = try await NSWorkspace.shared.openApplication(at: plan.appURL, configuration: configuration)
     }
 
+    /// The original app's own process (one without a `--user-data-dir` argument), if it is running.
+    public static func runningOriginal(appURL: URL) -> NSRunningApplication? {
+        let bundle = appURL.resolvingSymlinksInPath().path
+        return NSWorkspace.shared.runningApplications.first { app in
+            guard app.bundleURL?.resolvingSymlinksInPath().path == bundle else { return false }
+            let arguments = ProcessArguments.arguments(of: app.processIdentifier) ?? []
+            return !arguments.contains { $0.hasPrefix("--user-data-dir=") }
+        }
+    }
+
+    /// Opens the original app as its own process. Needed when a data-folder twin is already running:
+    /// a plain click on the original's Dock icon would bring the twin forward instead, because both share
+    /// the same bundle identifier.
+    public static func openOriginal(appURL: URL) async throws {
+        if let running = runningOriginal(appURL: appURL) {
+            running.activate()
+            return
+        }
+        let configuration = NSWorkspace.OpenConfiguration()
+        configuration.createsNewApplicationInstance = true
+        configuration.activates = true
+        _ = try await NSWorkspace.shared.openApplication(at: appURL, configuration: configuration)
+    }
+
     public static func quit(_ plan: LaunchPlan) {
         runningApplication(for: plan)?.terminate()
     }

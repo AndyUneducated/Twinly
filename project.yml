@@ -1,0 +1,52 @@
+name: Twinly
+options:
+  bundleIdPrefix: com.andyuneducated
+  deploymentTarget:
+    macOS: "15.0"
+  createIntermediateGroups: true
+  developmentLanguage: en
+packages:
+  TwinlyCore:
+    path: Packages/TwinlyCore
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    # Ad hoc "Sign to Run Locally": no Apple developer team needed to build.
+    CODE_SIGN_IDENTITY: "-"
+    CODE_SIGN_STYLE: Manual
+    DEVELOPMENT_TEAM: ""
+    # Twinly copies, re-signs and launches other apps, which the App Sandbox does not allow.
+    ENABLE_APP_SANDBOX: NO
+    ENABLE_HARDENED_RUNTIME: NO
+targets:
+  Twinly:
+    type: application
+    platform: macOS
+    sources:
+      - Twinly
+    dependencies:
+      - package: TwinlyCore
+    info:
+      path: Twinly/Info.plist
+      properties:
+        CFBundleDisplayName: Twinly
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        LSUIElement: true
+        LSApplicationCategoryType: public.app-category.utilities
+        NSHumanReadableCopyright: "© 2026 AndyUneducated"
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.andyuneducated.Twinly
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        GENERATE_INFOPLIST_FILE: NO
+schemes:
+  Twinly:
+    build:
+      targets:
+        Twinly: all
+    test:
+      targets:
+        - package: TwinlyCore/TwinlyCoreTests

@@ -60,7 +60,7 @@ struct LaunchPlanTests {
     @Test func dataDirectoryTwinGetsItsOwnFolder() throws {
         let twin = Twin(name: "Claude 2", source: .sample(kind: .electron, name: "Claude", path: "/Applications/Claude.app"))
         let plan = try LaunchPlanner.plan(for: twin, paths: paths)
-        let profile = "/S/Profiles/\(twin.id.uuidString)"
+        let profile = "/S/Profiles/\(twin.shortID)"
         #expect(plan.appURL.path == "/Applications/Claude.app")
         #expect(plan.arguments == ["--user-data-dir=\(profile)"])
         #expect(plan.createsNewInstance)
@@ -72,7 +72,7 @@ struct LaunchPlanTests {
         let twin = Twin(name: "Cursor 2", source: .sample(kind: .electron, name: "Cursor", vscode: true))
         let plan = try LaunchPlanner.plan(for: twin, paths: paths)
         #expect(plan.arguments.count == 2)
-        #expect(plan.arguments[1] == "--extensions-dir=/S/Profiles/\(twin.id.uuidString)/extensions")
+        #expect(plan.arguments[1] == "--extensions-dir=/S/Profiles/\(twin.shortID)/extensions")
     }
 
     @Test func cloneTwinLaunchesTheCopy() throws {
@@ -161,6 +161,13 @@ struct ModelTests {
         #expect(try store.load() == twins.map { var t = $0; t.createdAt = Date(timeIntervalSince1970: floor($0.createdAt.timeIntervalSince1970)); return t })
     }
 
+    @Test func profileSocketPathStaysUnderUnixLimit() {
+        // "<profile>/3.33-main.sock" must fit in sockaddr_un.sun_path (104 bytes) for VS Code forks.
+        let twin = Twin(name: "Cursor 2", source: .sample(kind: .electron, vscode: true))
+        let socket = TwinlyPaths.standard.profileDirectory(for: twin).appending(path: "3.33-main.sock").path
+        #expect(socket.utf8.count < 104, "\(socket) is \(socket.utf8.count) bytes")
+    }
+
     @Test func fileSafeNameStripsSlashes() {
         #expect(Twin(name: " Work/Home: 2 ", source: .sample(kind: .electron)).fileSafeName == "Work-Home- 2")
         #expect(Twin(name: "  ", source: .sample(kind: .electron)).fileSafeName.hasPrefix("Twin "))
@@ -196,5 +203,34 @@ struct ProcessArgumentTests {
 
     @Test func readsOwnProcess() {
         #expect(ProcessArguments.arguments(of: getpid()) != nil)
+    }
+}
+
+@Suite("App catalog")
+struct CatalogTests {
+    @Test func scanFindsAppsAndSortsSupportedFirst() throws {
+        let fx = try Fixtures(); defer { fx.cleanUp() }
+        try fx.makeApp("Zed Native", bundleID: "com.example.zed")
+        try fx.makeApp("Alpha Native", bundleID: "com.example.alpha")
+        try fx.makeApp("Mid Electron", bundleID: "com.example.mid", frameworks: ["Electron Framework.framework"])
+        let apps = AppCatalog.scan([fx.root])
+        #expect(apps.map(\.name) == ["Mid Electron", "Alpha Native", "Zed Native"])
+    }
+
+    @Test func scanSkipsExcludedFolders() throws {
+        let fx = try Fixtures(); defer { fx.cleanUp() }
+        try fx.makeApp("Keep", bundleID: "com.example.keep")
+        let excluded = fx.root.appending(path: "Twinly")
+        try FileManager.default.createDirectory(at: excluded, withIntermediateDirectories: true)
+        try FileManager.default.moveItem(at: try fx.makeApp("Twin", bundleID: "com.example.twin"),
+                                         to: excluded.appending(path: "Twin.app"))
+        #expect(AppCatalog.scan([fx.root], excluding: [excluded]).map(\.name) == ["Keep"])
+    }
+
+    @Test func suggestedNameCountsUp() {
+        let app = AppInfo.sample(kind: .electron, name: "Claude")
+        #expect(AppCatalog.suggestedName(for: app, existing: []) == "Claude 2")
+        let taken = [Twin(name: "Claude 2", source: app), Twin(name: "Claude 3", source: app)]
+        #expect(AppCatalog.suggestedName(for: app, existing: taken) == "Claude 4")
     }
 }
