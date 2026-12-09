@@ -148,6 +148,18 @@ A data-folder twin runs the *same executable* as the original app, so Twinly rea
 - **Sandbox containers are protected by macOS.** Twinly can't delete a copied twin's container itself; it shows it in Finder so you can move it to the Bin.
 - **Native, non-sandboxed apps** have no generic isolation hook. A separate macOS user account is the reliable option there.
 
+## 📥 Install
+
+1. Download `Twinly-x.y.z.zip` from the [latest release](https://github.com/AndyUneducated/Twinly/releases/latest) and unzip it.
+2. Move `Twinly.app` to `/Applications`.
+3. Twinly is signed ad hoc, not notarized, so the first launch is blocked by Gatekeeper. Either right-click the app → **Open** → **Open**, or run:
+
+```bash
+xattr -dr com.apple.quarantine /Applications/Twinly.app
+```
+
+Twinly appears as a two-squares icon in the menu bar. Tick **Open at login** in its menu to keep it there.
+
 ## 🛠️ Build
 
 Requirements: macOS 15+, Xcode 27, [XcodeGen](https://github.com/yonaskolb/XcodeGen) (`brew install xcodegen`).
