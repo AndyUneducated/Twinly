@@ -58,6 +58,12 @@ struct EndToEndTests {
         #expect(TwinRuntime.runningApplication(for: plan)?.processIdentifier == running.processIdentifier)
 
         running.terminate()
+        try await waitForExit(plan)
+
+        // Starting a stopped twin directly (what clicking its row in the menu does).
+        try await TwinRuntime.open(plan)
+        let reopened = try await waitForRunning(plan)
+        reopened.terminate()
         if !originalWasRunning { original.terminate() }
         try await waitForExit(plan)
     }

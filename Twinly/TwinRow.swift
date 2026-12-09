@@ -48,7 +48,7 @@ struct TwinRow: View {
         .contentShape(.rect)
         .onHover { hovering = $0 }
         .onTapGesture { Task { await model.open(twin) } }
-        .contextMenu { menuItems }
+        .contextMenu { TwinMenuItems(twin: twin) }
         .disabled(model.isBusy(twin))
     }
 
@@ -69,7 +69,7 @@ struct TwinRow: View {
 
     private var actionsMenu: some View {
         Menu {
-            menuItems
+            TwinMenuItems(twin: twin)
         } label: {
             Image(systemName: "ellipsis")
                 .frame(width: 18, height: 18)
@@ -78,10 +78,17 @@ struct TwinRow: View {
         .menuIndicator(.hidden)
         .fixedSize()
         .opacity(hovering ? 1 : 0.45)
+        .id(twin.id)
     }
+}
 
-    @ViewBuilder
-    private var menuItems: some View {
+/// The actions for one twin, shared by the "⋯" menu and the right-click menu.
+/// A separate view with its own `twin`, so SwiftUI can't mix up the menus of different rows.
+private struct TwinMenuItems: View {
+    @Environment(TwinlyModel.self) private var model
+    let twin: Twin
+
+    var body: some View {
         if model.isRunning(twin) {
             Button("Show") { Task { await model.open(twin) } }
             Button("Quit") { model.quit(twin) }
@@ -89,8 +96,8 @@ struct TwinRow: View {
             Button("Open") { Task { await model.open(twin) } }
         }
         if twin.strategy == .dataDirectory {
-            Button("Open Original \(sourceName)") { Task { await model.openOriginal(of: twin) } }
-                .help("Opens \(sourceName) itself next to this twin. Use this instead of the Dock icon while the twin is running.")
+            Button("Open Original \(twin.sourceAppURL.deletingPathExtension().lastPathComponent)") { Task { await model.openOriginal(of: twin) } }
+                .help("Opens \(twin.sourceAppURL.deletingPathExtension().lastPathComponent) itself next to this twin. Use this instead of the Dock icon while the twin is running.")
         }
         Divider()
         Button("Rename…") {
