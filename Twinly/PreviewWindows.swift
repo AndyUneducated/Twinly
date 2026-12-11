@@ -13,7 +13,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let menu = window(title: "Twinly Menu", content: MenuView().environment(model), origin: NSPoint(x: 120, y: 260))
         let add = window(title: "Add a Twin", content: AddTwinView().environment(model), origin: NSPoint(x: 480, y: 120))
         previewWindows = [menu, add]
-        NSApp.activate()
+        WindowPresenter.activateApp()
     }
 
     private func window(title: String, content: some View, origin: NSPoint) -> NSWindow {

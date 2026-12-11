@@ -31,7 +31,10 @@ struct MenuView: View {
             footer
         }
         .frame(width: 300)
-        .onAppear { model.refreshRunning() }
+        .onAppear {
+            model.refreshRunning()
+            model.refreshLoginItem()
+        }
     }
 
     private var header: some View {
@@ -68,9 +71,11 @@ struct MenuView: View {
     }
 
     private var footer: some View {
-        @Bindable var model = model
-        return HStack {
-            Toggle("Open at login", isOn: $model.launchesAtLogin)
+        HStack {
+            Toggle("Open at login", isOn: Binding(
+                get: { model.launchesAtLogin },
+                set: { model.setLaunchesAtLogin($0) }
+            ))
                 .toggleStyle(.checkbox)
                 .font(.caption)
             Spacer()
@@ -84,7 +89,7 @@ struct MenuView: View {
 
     private func showAddWindow() {
         openWindow(id: WindowID.add)
-        NSApp.activate()
+        WindowPresenter.bringToFront(title: WindowID.addTitle)
     }
 }
 

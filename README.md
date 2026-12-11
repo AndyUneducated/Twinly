@@ -14,7 +14,7 @@
 ![Xcode](https://img.shields.io/badge/Xcode-27-1575F9?logo=xcode&logoColor=white)
 ![XcodeGen](https://img.shields.io/badge/XcodeGen-project.yml-6E5494)
 ![Swift Testing](https://img.shields.io/badge/Swift%20Testing-34%20tests-34C759)
-![Version](https://img.shields.io/badge/version-0.1.0-0A84FF)
+![Version](https://img.shields.io/badge/version-0.1.1-0A84FF)
 [![Tests](https://github.com/AndyUneducated/Twinly/actions/workflows/ci.yml/badge.svg)](https://github.com/AndyUneducated/Twinly/actions/workflows/ci.yml)
 
 <img src="docs/images/menu.png" width="320" alt="Twinly menu">&nbsp;&nbsp;&nbsp;<img src="docs/images/add.png" width="300" alt="Add a twin">
@@ -145,18 +145,21 @@ A data-folder twin runs the *same executable* as the original app, so Twinly rea
 - **Start order for data-folder twins.** The twin and the original share one bundle ID, so while only the twin runs, clicking the original's Dock icon brings the *twin* forward. Open the original first, or use **⋯ → Open Original** in Twinly.
 - **Copied apps don't self-update.** When the original updates, the twin shows **Update**; click it to rebuild. Your data is kept.
 - **Copies are modified apps.** Some vendors may not allow modified copies. Use the sandboxed-copy method at your own risk.
-- **Sandbox containers are protected by macOS.** Twinly can't delete a copied twin's container itself; it shows it in Finder so you can move it to the Bin.
+- **Browser sign-in can land in the wrong copy.** Apps that sign in through the browser (`claude://`, `cursor://`) hand the result to whichever copy macOS picks. Quit the original while signing in to the twin; after that both keep their own sessions.
+- **Sandbox containers are protected by macOS.** Twinly can't delete a copied twin's container itself; it selects it in Finder so you can drag it to the Bin.
 - **Native, non-sandboxed apps** have no generic isolation hook. A separate macOS user account is the reliable option there.
 
 ## 📥 Install
 
-1. Download `Twinly-x.y.z.zip` from the [latest release](https://github.com/AndyUneducated/Twinly/releases/latest) and unzip it.
+1. Download `Twinly-x.y.z.zip` from the [latest release](https://github.com/AndyUneducated/Twinly/releases/latest) and unzip it. It runs on Apple silicon and Intel Macs with macOS 15 or later.
 2. Move `Twinly.app` to `/Applications`.
-3. Twinly is signed ad hoc, not notarized, so the first launch is blocked by Gatekeeper. Either right-click the app → **Open** → **Open**, or run:
+3. Twinly is signed ad hoc, not notarized, so macOS blocks the first launch ("Apple could not verify…"). Since macOS 15, right-click → Open no longer gets past this. Either run:
 
 ```bash
 xattr -dr com.apple.quarantine /Applications/Twinly.app
 ```
+
+or open it once, then click **Open Anyway** in **System Settings › Privacy & Security**.
 
 Twinly appears as a two-squares icon in the menu bar. Tick **Open at login** in its menu to keep it there.
 
@@ -168,7 +171,7 @@ Requirements: macOS 15+, Xcode 27, [XcodeGen](https://github.com/yonaskolb/Xcode
 scripts/build.sh --install
 ```
 
-This generates the Xcode project, builds a Release copy, and installs it to `/Applications`. Twinly is signed ad hoc ("Sign to Run Locally"), so no Apple developer account is needed.
+This generates the Xcode project, builds a universal (Apple silicon + Intel) Release copy, and installs it to `/Applications`, quitting the running copy first. Twinly is signed ad hoc ("Sign to Run Locally"), so no Apple developer account is needed.
 
 For development:
 
@@ -190,13 +193,19 @@ cd Packages/TwinlyCore && swift test
 cd Packages/TwinlyCore && TWINLY_E2E=1 swift test --filter EndToEnd
 ```
 
+A UI smoke test drives the installed app through the real menu bar: it opens the panel and the Add window, checks the window comes to the front and takes typing, and that Escape closes it and Twinly returns to menu-bar-only. It never adds or deletes twins. The terminal needs Accessibility and Screen Recording permission:
+
+```bash
+scripts/ui-smoke.sh
+```
+
 ```text
 Packages/TwinlyCore/
 ├── Sources/TwinlyCore/   AppInspector, AppCatalog, LaunchPlanner, BundleBuilder,
 │                         TwinRuntime, TwinStore, BadgeIcon, ProcessArguments
 └── Tests/TwinlyCoreTests/ CoreTests, IntegrationTests, EndToEndTests
 Twinly/                   SwiftUI app: menu, Add window, model, dialogs
-scripts/                  build.sh, make-icon.swift, window-shot.swift
+scripts/                  build.sh, ui-smoke.sh, make-icon.swift, window-shot.swift
 ```
 
 `Twinly --preview` opens the menu and the Add window as normal windows; `scripts/window-shot.swift` captures them (that is how the screenshots above were made).

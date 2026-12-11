@@ -54,4 +54,17 @@ public enum TwinRuntime {
     public static func quit(_ plan: LaunchPlan) {
         runningApplication(for: plan)?.terminate()
     }
+
+    /// Asks the twin to quit and waits until it has exited, so its files can be replaced or removed safely.
+    /// Returns `false` if it is still running after `timeout` (for example, a "Save changes?" prompt is open).
+    @discardableResult
+    public static func quitAndWait(_ plan: LaunchPlan, timeout: Duration = .seconds(10)) async -> Bool {
+        guard let app = runningApplication(for: plan) else { return true }
+        app.terminate()
+        let deadline = ContinuousClock.now + timeout
+        while !app.isTerminated, ContinuousClock.now < deadline {
+            try? await Task.sleep(for: .milliseconds(200))
+        }
+        return app.isTerminated
+    }
 }

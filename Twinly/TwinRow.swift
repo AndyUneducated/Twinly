@@ -113,7 +113,7 @@ private struct TwinMenuItems: View {
         Divider()
         Button("Delete…", role: .destructive) {
             if let removeData = Dialogs.confirmDelete(twin) {
-                model.delete(twin, removeData: removeData)
+                Task { await model.delete(twin, removeData: removeData) }
             }
         }
     }

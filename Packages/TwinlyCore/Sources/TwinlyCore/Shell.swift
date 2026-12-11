@@ -6,7 +6,16 @@ public struct ShellError: LocalizedError, Equatable {
     public var output: String
 
     public var errorDescription: String? {
-        "\(command) failed (\(status)): \(output.trimmingCharacters(in: .whitespacesAndNewlines))"
+        switch command {
+        case "ditto": "The app couldn't be copied. Check that there is enough free disk space."
+        case "codesign": "macOS couldn't sign the copy."
+        default: "A system tool (\(command)) failed."
+        }
+    }
+
+    /// The tool's own output, for diagnosing problems.
+    public var details: String {
+        "\(command) exited with \(status): \(output.trimmingCharacters(in: .whitespacesAndNewlines))"
     }
 }
 

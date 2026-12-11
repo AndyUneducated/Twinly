@@ -11,7 +11,7 @@ struct TwinlyApp: App {
         }
         .menuBarExtraStyle(.window)
 
-        Window("Add a Twin", id: WindowID.add) {
+        Window(WindowID.addTitle, id: WindowID.add) {
             AddTwinView()
                 .environment(appDelegate.model)
         }
@@ -22,4 +22,5 @@ struct TwinlyApp: App {
 
 enum WindowID {
     static let add = "add"
+    static let addTitle = "Add a Twin"
 }

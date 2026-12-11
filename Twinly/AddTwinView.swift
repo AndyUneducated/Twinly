@@ -42,6 +42,7 @@ struct AddTwinView: View {
         }
         .padding(20)
         .frame(width: 460, height: 560)
+        .onExitCommand { close() } // Escape, even while the search field has focus
         .task { await loadApps() }
         .onChange(of: selection) { _, _ in
             if let app = selectedApp { name = AppCatalog.suggestedName(for: app, existing: model.twins) }
@@ -102,6 +103,12 @@ struct AddTwinView: View {
                     Text("Some apps don't allow modified copies. Use it at your own risk.")
                         .font(.caption)
                         .foregroundStyle(.orange)
+                } else if app.strategy == .dataDirectory {
+                    // Browser sign-in links (claude://, cursor://…) go to whichever copy macOS picks.
+                    Text("Tip: if signing in opens a browser, quit the original app first so the sign-in comes back to the twin.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
             }
         } else {

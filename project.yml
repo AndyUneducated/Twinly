@@ -11,8 +11,8 @@ packages:
 settings:
   base:
     SWIFT_VERSION: "6.0"
-    MARKETING_VERSION: "0.1.0"
-    CURRENT_PROJECT_VERSION: "1"
+    MARKETING_VERSION: "0.1.1"
+    CURRENT_PROJECT_VERSION: "2"
     # Ad hoc "Sign to Run Locally": no Apple developer team needed to build.
     CODE_SIGN_IDENTITY: "-"
     CODE_SIGN_STYLE: Manual
@@ -20,6 +20,11 @@ settings:
     # Twinly copies, re-signs and launches other apps, which the App Sandbox does not allow.
     ENABLE_APP_SANDBOX: NO
     ENABLE_HARDENED_RUNTIME: NO
+  configs:
+    # Release builds run on both Apple silicon and Intel Macs.
+    Release:
+      ARCHS: "arm64 x86_64"
+      ONLY_ACTIVE_ARCH: NO
 targets:
   Twinly:
     type: application

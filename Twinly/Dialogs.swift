@@ -14,10 +14,27 @@ enum Dialogs {
         alert.addButton(withTitle: "Rename")
         alert.addButton(withTitle: "Cancel")
         alert.window.initialFirstResponder = field
-        NSApp.activate()
-        guard alert.runModal() == .alertFirstButtonReturn else { return nil }
+        guard present(alert) == .alertFirstButtonReturn else { return nil }
         let name = field.stringValue.trimmingCharacters(in: .whitespaces)
         return name.isEmpty ? nil : name
+    }
+
+    /// Runs an alert as the active app, so it takes keyboard input (Return, Escape, typing).
+    ///
+    /// These alerts are opened from a menu action, while the menu is still tracking; an activation request made
+    /// then is ignored. Activating again once the alert's modal loop is running fixes that.
+    private static func present(_ alert: NSAlert) -> NSApplication.ModalResponse {
+        WindowPresenter.activateApp()
+        defer { WindowPresenter.returnToMenuBarIfIdle() }
+        let window = alert.window
+        RunLoop.main.perform(inModes: [.modalPanel]) {
+            MainActor.assumeIsolated {
+                WindowPresenter.becomeRegular()
+                NSApp.activate()
+                window.makeKeyAndOrderFront(nil)
+            }
+        }
+        return alert.runModal()
     }
 
     /// Returns `nil` when cancelled, otherwise whether to remove the twin's data too.
@@ -31,8 +48,7 @@ enum Dialogs {
         alert.suppressionButton?.state = .on
         alert.addButton(withTitle: "Delete")
         alert.addButton(withTitle: "Cancel")
-        NSApp.activate()
-        guard alert.runModal() == .alertFirstButtonReturn else { return nil }
+        guard present(alert) == .alertFirstButtonReturn else { return nil }
         return alert.suppressionButton?.state == .on
     }
 }

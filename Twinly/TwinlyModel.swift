@@ -105,8 +105,16 @@ final class TwinlyModel {
         TwinRuntime.quit(plan)
     }
 
+    /// Quits the twin and waits for it to exit. Shows an error and returns `false` if it won't quit.
+    private func quitAndWait(_ twin: Twin) async -> Bool {
+        guard let plan = try? LaunchPlanner.plan(for: twin, paths: paths) else { return true }
+        if await TwinRuntime.quitAndWait(plan) { return true }
+        errorMessage = "\(twin.name) didn't quit. Close it yourself, then try again."
+        return false
+    }
+
     func rebuild(_ twin: Twin) async {
-        if isRunning(twin) { quit(twin) }
+        guard await quitAndWait(twin) else { return }
         var updated = twin
         if let current = try? AppInspector.inspect(twin.sourceAppURL) {
             updated.builtFromVersion = current.version
@@ -130,8 +138,9 @@ final class TwinlyModel {
         await build(updated)
     }
 
-    func delete(_ twin: Twin, removeData: Bool) {
-        quit(twin)
+    func delete(_ twin: Twin, removeData: Bool) async {
+        // The twin must be gone first, or it writes its data folder again while shutting down.
+        guard await quitAndWait(twin) else { return }
         do {
             try builder.removeBundle(for: twin)
         } catch {
@@ -145,7 +154,7 @@ final class TwinlyModel {
                 } catch {
                     // macOS protects other apps' sandbox containers; let the user remove it by hand.
                     NSWorkspace.shared.activateFileViewerSelecting([data])
-                    errorMessage = "macOS didn't let Twinly remove the data folder. It is shown in Finder so you can move it to the Bin."
+                    errorMessage = "macOS protects \(twin.name)'s data folder. It's selected in Finder: drag it to the Bin to finish."
                 }
             }
         }
@@ -168,15 +177,26 @@ final class TwinlyModel {
 
     // MARK: - Launch at login
 
-    var launchesAtLogin: Bool {
-        get { SMAppService.mainApp.status == .enabled }
-        set {
-            do {
-                if newValue { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
-            } catch {
-                errorMessage = "Couldn't change the login item: \(error.localizedDescription)"
-            }
+    /// Mirrors the login item state. Stored (not computed) so the checkbox redraws when it changes.
+    private(set) var launchesAtLogin = SMAppService.mainApp.status == .enabled
+
+    func setLaunchesAtLogin(_ enabled: Bool) {
+        let service = SMAppService.mainApp
+        do {
+            if enabled { try service.register() } else { try service.unregister() }
+        } catch {
+            errorMessage = "Couldn't change the login item: \(error.localizedDescription)"
         }
+        if enabled, service.status == .requiresApproval {
+            errorMessage = "Allow Twinly in System Settings › General › Login Items to finish."
+            SMAppService.openSystemSettingsLoginItems()
+        }
+        launchesAtLogin = service.status == .enabled
+    }
+
+    /// Picks up changes made in System Settings while Twinly was running.
+    func refreshLoginItem() {
+        launchesAtLogin = SMAppService.mainApp.status == .enabled
     }
 
     // MARK: - Private
@@ -188,7 +208,8 @@ final class TwinlyModel {
         do {
             try await Task.detached(priority: .userInitiated) { try builder.build(twin) }.value
         } catch {
-            errorMessage = "Couldn't build \(twin.name): \(error.localizedDescription)"
+            if let shellError = error as? ShellError { NSLog("Twinly: %@", shellError.details) }
+            errorMessage = "Couldn't create \(twin.name). \(error.localizedDescription)"
         }
     }
 
