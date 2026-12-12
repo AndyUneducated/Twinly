@@ -15,6 +15,7 @@
 ![XcodeGen](https://img.shields.io/badge/XcodeGen-project.yml-6E5494)
 ![Swift Testing](https://img.shields.io/badge/Swift%20Testing-34%20tests-34C759)
 ![Version](https://img.shields.io/badge/version-0.1.1-0A84FF)
+[![License](https://img.shields.io/badge/license-All%20rights%20reserved-lightgrey)](LICENSE)
 [![Tests](https://github.com/AndyUneducated/Twinly/actions/workflows/ci.yml/badge.svg)](https://github.com/AndyUneducated/Twinly/actions/workflows/ci.yml)
 
 <img src="docs/images/menu.png" width="320" alt="Twinly menu">&nbsp;&nbsp;&nbsp;<img src="docs/images/add.png" width="300" alt="Add a twin">
@@ -209,3 +210,9 @@ scripts/                  build.sh, ui-smoke.sh, make-icon.swift, window-shot.sw
 ```
 
 `Twinly --preview` opens the menu and the Add window as normal windows; `scripts/window-shot.swift` captures them (that is how the screenshots above were made).
+
+## 📄 License
+
+Copyright © 2026 AndyUneducated. All rights reserved.
+
+The source is public to read, not open source. You may download the official builds from [Releases](https://github.com/AndyUneducated/Twinly/releases) and use them on your own Macs. Modifying, redistributing or selling the code or builds is not allowed without written permission. See [LICENSE](LICENSE).
