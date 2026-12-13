@@ -43,10 +43,24 @@ public struct Twin: Codable, Identifiable, Hashable, Sendable {
 
     /// A file-system-safe version of the name, for launcher and clone bundles.
     public var fileSafeName: String {
-        let cleaned = name
+        let cleaned = Self.fileSafeName(for: name)
+        return cleaned.isEmpty ? "Twin \(shortID)" : cleaned
+    }
+
+    /// No path separators, no leading dot (that would hide the app), and short enough for a file name.
+    static func fileSafeName(for name: String) -> String {
+        var cleaned = name
             .replacingOccurrences(of: "/", with: "-")
             .replacingOccurrences(of: ":", with: "-")
             .trimmingCharacters(in: .whitespacesAndNewlines)
-        return cleaned.isEmpty ? "Twin \(shortID)" : cleaned
+        while cleaned.hasPrefix(".") { cleaned.removeFirst() }
+        return String(cleaned.prefix(100)).trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// Two twins can't share a name: their apps would be the same file in `~/Applications/Twinly`.
+    /// File names are compared without case, as the default macOS file system does.
+    public static func nameIsTaken(_ name: String, in twins: [Twin], ignoring id: UUID? = nil) -> Bool {
+        let wanted = fileSafeName(for: name).lowercased()
+        return twins.contains { $0.id != id && $0.fileSafeName.lowercased() == wanted }
     }
 }

@@ -57,8 +57,9 @@ struct EndToEndTests {
         #expect(original.processIdentifier != running.processIdentifier)
         #expect(TwinRuntime.runningApplication(for: plan)?.processIdentifier == running.processIdentifier)
 
-        running.terminate()
-        try await waitForExit(plan)
+        // Quitting waits for the real exit, which is what makes deleting a twin's data safe.
+        #expect(await TwinRuntime.quitAndWait(plan, timeout: .seconds(20)))
+        #expect(TwinRuntime.runningApplication(for: plan) == nil)
 
         // Starting a stopped twin directly (what clicking its row in the menu does).
         try await TwinRuntime.open(plan)
@@ -66,6 +67,10 @@ struct EndToEndTests {
         reopened.terminate()
         if !originalWasRunning { original.terminate() }
         try await waitForExit(plan)
+
+        // Removing the twin's app also makes macOS forget it.
+        try BundleBuilder(paths: Self.paths).removeBundle(for: twin)
+        #expect(!FileManager.default.fileExists(atPath: Self.paths.appBundle(for: twin).path))
     }
 
     @Test(.enabled(if: installed("/Applications/WeChat.app")))
@@ -92,6 +97,7 @@ struct EndToEndTests {
             NSRunningApplication.runningApplications(withBundleIdentifier: "com.tencent.xinWeChat").forEach { $0.forceTerminate() }
         }
         try await waitForExit(plan)
+        try BundleBuilder(paths: Self.paths).removeBundle(for: twin)
     }
 
     // MARK: - Helpers

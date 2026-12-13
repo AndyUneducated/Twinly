@@ -19,6 +19,9 @@ final class TwinlyModel {
     private let store: TwinStore
     private let builder: BundleBuilder
     private var observers: [NSObjectProtocol] = []
+    /// Set when the list file exists but could be neither read nor set aside. Saving is then off,
+    /// so the file, the only record of which data belongs to which twin, is not overwritten.
+    private var listIsUnreadable = false
 
     init(paths: TwinlyPaths = .standard) {
         self.paths = paths
@@ -26,8 +29,11 @@ final class TwinlyModel {
         self.builder = BundleBuilder(paths: paths)
         do {
             twins = try store.load()
+        } catch let damaged as TwinStore.DamagedFile {
+            errorMessage = damaged.localizedDescription
         } catch {
-            errorMessage = "Couldn't read the twin list: \(error.localizedDescription)"
+            listIsUnreadable = true
+            errorMessage = "Twinly can't read its twin list, so changes won't be saved. \(error.localizedDescription)"
         }
         refreshRunning()
         let center = NSWorkspace.shared.notificationCenter
@@ -43,8 +49,8 @@ final class TwinlyModel {
     /// Re-checks which twins run and which clones are out of date. Cheap enough to call whenever the menu opens.
     func refreshRunning() {
         stale = Set(twins.compactMap { twin in
-            guard twin.strategy == .bundleClone, let current = try? AppInspector.inspect(twin.sourceAppURL) else { return nil }
-            return current.version == twin.builtFromVersion ? nil : twin.id
+            guard twin.strategy == .bundleClone, let current = AppInspector.version(of: twin.sourceAppURL) else { return nil }
+            return current == twin.builtFromVersion ? nil : twin.id
         })
         running = Set(twins.compactMap { twin in
             guard let plan = try? LaunchPlanner.plan(for: twin, paths: paths) else { return nil }
@@ -70,18 +76,56 @@ final class TwinlyModel {
 
     // MARK: - Actions
 
-    func add(_ app: AppInfo, name: String) async {
-        let twin = Twin(name: name.trimmingCharacters(in: .whitespaces), source: app)
+    /// Why this name can't be used for a twin, or `nil` if it is fine.
+    func nameProblem(_ name: String, ignoring id: UUID? = nil) -> String? {
+        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        if name.isEmpty { return "Give the twin a name." }
+        if Twin.nameIsTaken(name, in: twins, ignoring: id) {
+            return "You already have a twin called “\(name)”. Pick another name."
+        }
+        // An app Twinly doesn't list (left from a damaged list, or put there by hand) must not be overwritten.
+        let probe = Twin(id: id ?? UUID(), name: name, source: placeholderSource)
+        let existing = twins.first { $0.id == id }.map { paths.appBundle(for: $0).path.lowercased() }
+        let wanted = paths.appBundle(for: probe)
+        if wanted.path.lowercased() != existing, FileManager.default.fileExists(atPath: wanted.path) {
+            return "An app called “\(name)” is already in \(paths.applicationsDirectory.lastPathComponent). Pick another name."
+        }
+        return nil
+    }
+
+    private var placeholderSource: AppInfo {
+        let url = URL(filePath: "/nonexistent.app")
+        return AppInfo(url: url, name: "", bundleIdentifier: "", version: "", executableURL: url, kind: .native)
+    }
+
+    /// Creates a twin. Returns what went wrong, or `nil` on success; a twin that can't be built is not kept.
+    func add(_ app: AppInfo, name: String) async -> String? {
+        if let problem = nameProblem(name) { return problem }
+        guard app.strategy != .unsupported else { return LaunchPlanError.unsupported(app.name).localizedDescription }
+        let twin = Twin(name: name.trimmingCharacters(in: .whitespacesAndNewlines), source: app)
         twins.append(twin)
         persist()
-        await build(twin)
+        busy.insert(twin.id)
+        defer { busy.remove(twin.id) }
+        if let failure = await build(twin) {
+            try? builder.removeBundle(for: twin)
+            twins.removeAll { $0.id == twin.id }
+            persist()
+            return failure
+        }
         refreshRunning()
+        return nil
     }
 
     func open(_ twin: Twin) async {
         do {
             if twin.strategy == .bundleClone, !FileManager.default.fileExists(atPath: paths.appBundle(for: twin).path) {
-                await build(twin)
+                guard begin(twin) else { return }
+                defer { busy.remove(twin.id) }
+                if let failure = await build(twin) {
+                    errorMessage = failure
+                    return
+                }
             }
             try await TwinRuntime.open(LaunchPlanner.plan(for: twin, paths: paths))
             try? await Task.sleep(for: .seconds(1))
@@ -113,38 +157,75 @@ final class TwinlyModel {
         return false
     }
 
+    /// Marks the twin as busy, or returns `false` if another operation on it is still going.
+    /// Without this, a second click during the wait for a twin to quit could run two builds into the same
+    /// staging folder, or delete a twin while it is being rebuilt.
+    private func begin(_ twin: Twin) -> Bool {
+        busy.insert(twin.id).inserted
+    }
+
     func rebuild(_ twin: Twin) async {
+        guard begin(twin) else { return }
+        defer { busy.remove(twin.id) }
         guard await quitAndWait(twin) else { return }
-        var updated = twin
-        if let current = try? AppInspector.inspect(twin.sourceAppURL) {
-            updated.builtFromVersion = current.version
-        }
-        replace(updated)
-        await build(updated)
+        if let failure = await build(twin) { errorMessage = failure }
         refreshRunning()
     }
 
     func rename(_ twin: Twin, to newName: String) async {
-        let name = newName.trimmingCharacters(in: .whitespaces)
-        guard !name.isEmpty, name != twin.name else { return }
+        let name = newName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard name != twin.name else { return }
+        if let problem = nameProblem(name, ignoring: twin.id) {
+            errorMessage = problem
+            return
+        }
         if isRunning(twin) && twin.strategy == .bundleClone {
             errorMessage = "Quit \(twin.name) before renaming it."
             return
         }
-        try? builder.removeBundle(for: twin)
+        guard begin(twin) else { return }
+        defer { busy.remove(twin.id) }
         var updated = twin
         updated.name = name
+        let oldBundle = paths.appBundle(for: twin)
+        // "claude 2" → "Claude 2" is the same file on disk. The old app is then moved aside, not deleted,
+        // so it can be put back if the new one can't be built (a copy can't be remade once its original is gone).
+        let sameFile = oldBundle.path.lowercased() == paths.appBundle(for: updated).path.lowercased()
+        let parked = paths.applicationsDirectory.appending(path: ".renaming-\(twin.shortID).app")
+        let fm = FileManager.default
+        if sameFile, fm.fileExists(atPath: oldBundle.path) {
+            try? fm.removeItem(at: parked)
+            do { try fm.moveItem(at: oldBundle, to: parked) } catch {
+                errorMessage = "Couldn't rename \(twin.name): \(error.localizedDescription)"
+                return
+            }
+        }
         replace(updated)
-        await build(updated)
+        if let failure = await build(updated) {
+            // Keep the old name, and its app, rather than a twin with no app.
+            errorMessage = failure
+            replace(twin)
+            if sameFile, fm.fileExists(atPath: parked.path) {
+                try? fm.removeItem(at: oldBundle)
+                try? fm.moveItem(at: parked, to: oldBundle)
+            }
+            return
+        }
+        if sameFile { try? fm.removeItem(at: parked) } else { try? builder.removeBundle(for: twin) }
     }
 
     func delete(_ twin: Twin, removeData: Bool) async {
+        guard begin(twin) else { return }
+        defer { busy.remove(twin.id) }
         // The twin must be gone first, or it writes its data folder again while shutting down.
         guard await quitAndWait(twin) else { return }
         do {
             try builder.removeBundle(for: twin)
         } catch {
+            // Stop here: a twin that left the list while its app stayed behind could still be launched,
+            // and would bring its data folder back.
             errorMessage = "Couldn't remove the app for \(twin.name): \(error.localizedDescription)"
+            return
         }
         if removeData {
             let data = paths.dataLocation(for: twin)
@@ -201,16 +282,22 @@ final class TwinlyModel {
 
     // MARK: - Private
 
-    private func build(_ twin: Twin) async {
-        busy.insert(twin.id)
-        defer { busy.remove(twin.id) }
+    /// Builds the twin's app. Returns what went wrong, or `nil` on success.
+    private func build(_ twin: Twin) async -> String? {
         let builder = self.builder
         do {
             try await Task.detached(priority: .userInitiated) { try builder.build(twin) }.value
         } catch {
             if let shellError = error as? ShellError { NSLog("Twinly: %@", shellError.details) }
-            errorMessage = "Couldn't create \(twin.name). \(error.localizedDescription)"
+            return "Couldn't create \(twin.name). \(error.localizedDescription)"
         }
+        // A copy is now as new as the original, whatever triggered the build (update, rename, repair).
+        if twin.strategy == .bundleClone, let version = AppInspector.version(of: twin.sourceAppURL),
+           var current = twins.first(where: { $0.id == twin.id }), current.builtFromVersion != version {
+            current.builtFromVersion = version
+            replace(current)
+        }
+        return nil
     }
 
     private func replace(_ twin: Twin) {
@@ -220,6 +307,7 @@ final class TwinlyModel {
     }
 
     private func persist() {
+        guard !listIsUnreadable else { return }
         do {
             try store.save(twins)
         } catch {

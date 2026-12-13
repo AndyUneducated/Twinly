@@ -4,19 +4,32 @@ import TwinlyCore
 /// Small modal prompts. AppKit alerts work from a menu bar panel where SwiftUI sheets can't be presented.
 @MainActor
 enum Dialogs {
-    static func askForName(current: String) -> String? {
+    /// Asks for a new name. `problem` says why a name can't be used; the dialog then asks again,
+    /// so the user fixes it on the spot instead of finding an error in the menu later.
+    static func askForName(current: String, problem: (String) -> String?) -> String? {
+        var proposed = current
+        var hint = "The new name is used in the menu, the Dock and Spotlight."
+        while true {
+            guard let name = askForName(title: "Rename “\(current)”", hint: hint, text: proposed) else { return nil }
+            if name == current { return nil }
+            guard let issue = problem(name) else { return name }
+            proposed = name
+            hint = issue
+        }
+    }
+
+    private static func askForName(title: String, hint: String, text: String) -> String? {
         let alert = NSAlert()
-        alert.messageText = "Rename “\(current)”"
-        alert.informativeText = "The new name is used in the menu, the Dock and Spotlight."
-        let field = NSTextField(string: current)
+        alert.messageText = title
+        alert.informativeText = hint
+        let field = NSTextField(string: text)
         field.frame = NSRect(x: 0, y: 0, width: 240, height: 24)
         alert.accessoryView = field
         alert.addButton(withTitle: "Rename")
         alert.addButton(withTitle: "Cancel")
         alert.window.initialFirstResponder = field
         guard present(alert) == .alertFirstButtonReturn else { return nil }
-        let name = field.stringValue.trimmingCharacters(in: .whitespaces)
-        return name.isEmpty ? nil : name
+        return field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     /// Runs an alert as the active app, so it takes keyboard input (Return, Escape, typing).

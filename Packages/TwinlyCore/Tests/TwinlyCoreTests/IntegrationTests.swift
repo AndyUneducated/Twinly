@@ -69,6 +69,19 @@ struct BundleBuildingTests {
         #expect(!FileManager.default.fileExists(atPath: bundle.path))
     }
 
+    @Test func buildingFailsClearlyWhenTheOriginalIsGone() throws {
+        let fx = try Fixtures(); defer { fx.cleanUp() }
+        let app = try fx.makeApp("Chatty", bundleID: "com.example.chatty", frameworks: ["Electron Framework.framework"])
+        let twin = Twin(name: "Chatty 2", source: try AppInspector.inspect(app))
+        let builder = BundleBuilder(paths: fx.paths)
+        try builder.build(twin)
+        try FileManager.default.removeItem(at: app)
+
+        #expect(throws: LaunchPlanError.sourceMissing("Chatty")) { try builder.build(twin) }
+        // The twin's existing app is left alone, so a copy keeps working after its original is uninstalled.
+        #expect(FileManager.default.fileExists(atPath: fx.paths.appBundle(for: twin).path))
+    }
+
     @Test func cloneOfASandboxedAppHasNewIdentity() throws {
         let fx = try Fixtures(); defer { fx.cleanUp() }
         let app = try fx.makeSignedSandboxedApp("Messenger", bundleID: "com.example.messenger", entitlements: [

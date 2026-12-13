@@ -28,10 +28,12 @@ public struct LaunchPlan: Equatable, Sendable {
 
 public enum LaunchPlanError: LocalizedError, Equatable {
     case unsupported(String)
+    case sourceMissing(String)
 
     public var errorDescription: String? {
         switch self {
         case .unsupported(let name): "\(name) can't be isolated by Twinly."
+        case .sourceMissing(let app): "\(app) is no longer installed."
         }
     }
 }

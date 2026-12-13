@@ -13,6 +13,8 @@ struct AddTwinView: View {
     @State private var selection: AppInfo.ID?
     @State private var name = ""
     @State private var creating = false
+    /// Problems are shown in this window; the menu bar panel is usually closed while it is open.
+    @State private var problem: String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -31,6 +33,13 @@ struct AddTwinView: View {
 
             details
 
+            if let problem {
+                Label(problem, systemImage: "exclamationmark.triangle.fill")
+                    .font(.caption)
+                    .foregroundStyle(.orange)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
             HStack {
                 Spacer()
                 Button("Cancel") { close() }
@@ -45,8 +54,10 @@ struct AddTwinView: View {
         .onExitCommand { close() } // Escape, even while the search field has focus
         .task { await loadApps() }
         .onChange(of: selection) { _, _ in
+            problem = nil
             if let app = selectedApp { name = AppCatalog.suggestedName(for: app, existing: model.twins) }
         }
+        .onChange(of: name) { _, _ in problem = nil }
     }
 
     // MARK: - App list
@@ -141,27 +152,41 @@ struct AddTwinView: View {
         guard panel.runModal() == .OK, let url = panel.url else { return }
         do {
             let app = try AppInspector.inspect(url)
+            guard !isTwin(app) else {
+                problem = "\(app.name) is already a twin. Choose the original app instead."
+                return
+            }
             if !apps.contains(where: { $0.id == app.id }) { apps.insert(app, at: 0) }
             search = ""
             selection = app.id
         } catch {
-            model.errorMessage = error.localizedDescription
+            problem = error.localizedDescription
         }
+    }
+
+    /// Twinly's own apps: a twin of a twin would only confuse things.
+    private func isTwin(_ app: AppInfo) -> Bool {
+        let twinsFolder = model.paths.applicationsDirectory.standardizedFileURL.path + "/"
+        return app.url.standardizedFileURL.path.hasPrefix(twinsFolder)
+            || app.bundleIdentifier.hasPrefix("com.andyuneducated.Twinly")
+            || app.bundleIdentifier.contains(".twinly.")
     }
 
     private func create() {
         guard let app = selectedApp else { return }
         creating = true
+        problem = nil
         Task {
-            await model.add(app, name: name)
+            let failure = await model.add(app, name: name)
             creating = false
-            close()
+            if let failure { problem = failure } else { close() }
         }
     }
 
     private func close() {
         selection = nil
         search = ""
+        problem = nil
         dismissWindow(id: WindowID.add)
     }
 }

@@ -7,11 +7,18 @@ cd "$(dirname "$0")/.."
 command -v xcodegen >/dev/null || { echo "XcodeGen is required: brew install xcodegen"; exit 1; }
 xcodegen generate --quiet
 
-xcodebuild -project Twinly.xcodeproj -scheme Twinly -configuration Release -destination 'generic/platform=macOS' \
-  -derivedDataPath build/DerivedData build | grep -E "error:|BUILD" || true
+# The log goes to a file so the build's own exit status decides success. Checking only for a leftover
+# Twinly.app would pass a failed build and install the previous one.
+mkdir -p build
+if ! xcodebuild -project Twinly.xcodeproj -scheme Twinly -configuration Release -destination 'generic/platform=macOS' \
+  -derivedDataPath build/DerivedData build > build/xcodebuild.log 2>&1; then
+  grep -E "error:" build/xcodebuild.log || tail -20 build/xcodebuild.log
+  echo "Build failed (full log: build/xcodebuild.log)"
+  exit 1
+fi
+echo "** BUILD SUCCEEDED **"
 
 app=build/DerivedData/Build/Products/Release/Twinly.app
-[ -d "$app" ] || { echo "Build failed"; exit 1; }
 mkdir -p build/Release
 rm -rf build/Release/Twinly.app
 cp -R "$app" build/Release/

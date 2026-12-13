@@ -17,7 +17,7 @@ public enum AppCatalog {
 
         func consider(_ url: URL, depth: Int) {
             let path = url.standardizedFileURL.path
-            guard !excludedPaths.contains(where: { path.hasPrefix($0) }) else { return }
+            guard !excludedPaths.contains(where: { path == $0 || path.hasPrefix($0 + "/") }) else { return }
             if url.pathExtension == "app" {
                 if let info = try? AppInspector.inspect(url), seen.insert(info.bundleIdentifier).inserted,
                    !info.bundleIdentifier.hasPrefix("com.andyuneducated.Twinly") {

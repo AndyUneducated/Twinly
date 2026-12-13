@@ -16,8 +16,11 @@ public struct BundleBuilder: Sendable {
 
     /// Creates or replaces the twin's bundle. Safe to call again (rebuild after an app update or a rename).
     public func build(_ twin: Twin) throws {
+        guard FileManager.default.fileExists(atPath: twin.sourceAppPath) else {
+            throw LaunchPlanError.sourceMissing(twin.sourceAppURL.deletingPathExtension().lastPathComponent)
+        }
         try FileManager.default.createDirectory(at: paths.applicationsDirectory, withIntermediateDirectories: true)
-        let staging = paths.applicationsDirectory.appending(path: ".staging-\(twin.shortID).app")
+        let staging = paths.applicationsDirectory.appending(path: ".staging-\(twin.shortID)-\(UUID().uuidString.prefix(8)).app")
         try? FileManager.default.removeItem(at: staging)
         defer { try? FileManager.default.removeItem(at: staging) }
 
@@ -40,9 +43,14 @@ public struct BundleBuilder: Sendable {
     public func removeBundle(for twin: Twin) throws {
         let bundle = paths.appBundle(for: twin)
         if FileManager.default.fileExists(atPath: bundle.path) {
+            // Otherwise macOS keeps offering the deleted twin in "Open With" and Spotlight for a while.
+            _ = try? Shell.run(Self.lsregister, ["-u", bundle.path])
             try FileManager.default.removeItem(at: bundle)
         }
     }
+
+    private static let lsregister =
+        "/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
 
     // MARK: - Launcher
 
@@ -98,6 +106,9 @@ public struct BundleBuilder: Sendable {
     func makeClone(_ twin: Twin, at bundle: URL) throws {
         try Shell.run("/usr/bin/ditto", [twin.sourceAppPath, bundle.path])
         let contents = bundle.appending(path: "Contents")
+        // A downloaded original carries the quarantine flag; on a re-signed copy it would make Gatekeeper
+        // block the first launch. The copy is made by the user from an app they already run.
+        _ = try? Shell.run("/usr/bin/xattr", ["-dr", "com.apple.quarantine", bundle.path])
 
         // App extensions and store receipts are tied to the original identity and would clash with it.
         for leftover in ["PlugIns", "_MASReceipt", "embedded.provisionprofile"] {

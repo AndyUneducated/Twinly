@@ -13,8 +13,8 @@
 ![macOS](https://img.shields.io/badge/macOS-15%2B-000000?logo=apple&logoColor=white)
 ![Xcode](https://img.shields.io/badge/Xcode-27-1575F9?logo=xcode&logoColor=white)
 ![XcodeGen](https://img.shields.io/badge/XcodeGen-project.yml-6E5494)
-![Swift Testing](https://img.shields.io/badge/Swift%20Testing-34%20tests-34C759)
-![Version](https://img.shields.io/badge/version-0.1.1-0A84FF)
+![Swift Testing](https://img.shields.io/badge/Swift%20Testing-42%20tests-34C759)
+![Version](https://img.shields.io/badge/version-0.1.2-0A84FF)
 [![License](https://img.shields.io/badge/license-All%20rights%20reserved-lightgrey)](LICENSE)
 [![Tests](https://github.com/AndyUneducated/Twinly/actions/workflows/ci.yml/badge.svg)](https://github.com/AndyUneducated/Twinly/actions/workflows/ci.yml)
 
@@ -51,18 +51,20 @@ Twinly classifies each app by what is inside its bundle, then uses the matching 
 
 ```mermaid
 flowchart TD
-    A[Pick an app] --> B{Electron Framework<br/>inside?}
+    A[Pick an app] --> E{App Sandbox<br/>entitlement?}
+    E -- yes --> F[Sandboxed copy]
+    E -- no --> B{Electron Framework<br/>inside?}
     B -- yes --> D[Separate data folder]
     B -- no --> C{Chromium framework<br/>with helper apps?}
     C -- yes --> D
-    C -- no --> E{App Sandbox<br/>entitlement?}
-    E -- yes --> F[Sandboxed copy]
-    E -- no --> G[Not supported]
+    C -- no --> G[Not supported]
 
     D --> D1["Launcher app runs the original with<br/>--user-data-dir=…/Profiles/id"]
     F --> F1["Re-signed copy with a new bundle ID<br/>gets its own ~/Library/Containers/bundle-id"]
     G --> G1[Use a separate macOS user]
 ```
+
+The sandbox check comes first: a sandboxed Electron app (a Mac App Store build) can't write to a data folder outside its own container, so it is copied instead.
 
 ### 📁 Separate data folder (Electron and Chromium apps)
 
@@ -148,6 +150,8 @@ A data-folder twin runs the *same executable* as the original app, so Twinly rea
 - **Copies are modified apps.** Some vendors may not allow modified copies. Use the sandboxed-copy method at your own risk.
 - **Browser sign-in can land in the wrong copy.** Apps that sign in through the browser (`claude://`, `cursor://`) hand the result to whichever copy macOS picks. Quit the original while signing in to the twin; after that both keep their own sessions.
 - **Sandbox containers are protected by macOS.** Twinly can't delete a copied twin's container itself; it selects it in Finder so you can drag it to the Bin.
+- **A copy registers the same link types as the original.** Links such as `weixin://` may open in either one; macOS decides.
+- **Sandboxed Electron apps are copied, not relaunched.** That path follows the same steps as WeChat but has not been tried on a real Mac App Store Electron app.
 - **Native, non-sandboxed apps** have no generic isolation hook. A separate macOS user account is the reliable option there.
 
 ## 📥 Install
@@ -186,7 +190,7 @@ xcodegen generate && open Twinly.xcodeproj
 cd Packages/TwinlyCore && swift test
 ```
 
-32 unit and integration tests cover app classification, launch plans, entitlement and Info.plist rewriting, launcher scripts, the process-argument parser, storage, and building real signed launcher and clone bundles. Tests for specific installed apps skip themselves when the app is missing.
+40 unit and integration tests cover app classification, launch plans, entitlement and Info.plist rewriting, launcher scripts, the process-argument parser, storage (including a damaged list file), twin name clashes, and building real signed launcher and clone bundles. Tests for specific installed apps skip themselves when the app is missing.
 
 2 end-to-end tests launch real twins of Claude, Cursor, Chrome and WeChat next to the originals, check that each is detected and isolated, then quit only the twins. They open windows, so they only run on request:
 

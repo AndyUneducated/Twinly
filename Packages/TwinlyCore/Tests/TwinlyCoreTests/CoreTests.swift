@@ -41,11 +41,26 @@ struct InspectionTests {
         #expect(IsolationStrategy.for(kind) == .bundleClone)
     }
 
-    @Test func electronWinsOverSandbox() throws {
+    @Test func sandboxWinsOverElectron() throws {
+        // A sandboxed Electron app can't write to a data folder outside its container, so it must be copied.
         let fx = try Fixtures(); defer { fx.cleanUp() }
         let app = try fx.makeApp("StoreElectron", bundleID: "com.example.se", frameworks: ["Electron Framework.framework"])
         let kind = AppInspector.classify(bundle: app, entitlements: ["com.apple.security.app-sandbox": .bool(true)])
-        #expect(kind == .electron)
+        #expect(kind == .sandboxed)
+    }
+
+    @Test func versionIsReadWithoutFullInspection() throws {
+        let fx = try Fixtures(); defer { fx.cleanUp() }
+        let app = try fx.makeApp("Versioned", bundleID: "com.example.v")
+        #expect(AppInspector.version(of: app) == "1.2.3")
+        #expect(AppInspector.version(of: fx.root.appending(path: "Gone.app")) == nil)
+
+        // An update that only bumps the build number still counts as a new version.
+        let plistURL = app.appending(path: "Contents/Info.plist")
+        var info = try PropertyListSerialization.propertyList(from: Data(contentsOf: plistURL), format: nil) as! [String: Any]
+        info["CFBundleVersion"] = "456"
+        try PropertyListSerialization.data(fromPropertyList: info, format: .xml, options: 0).write(to: plistURL)
+        #expect(AppInspector.version(of: app) == "1.2.3 (456)")
     }
 
     @Test func rejectsNonApps() {
@@ -173,6 +188,38 @@ struct ModelTests {
         #expect(Twin(name: "  ", source: .sample(kind: .electron)).fileSafeName.hasPrefix("Twin "))
     }
 
+    @Test func fileSafeNameIsNeverHiddenOrTooLong() {
+        #expect(Twin(name: "..hidden", source: .sample(kind: .electron)).fileSafeName == "hidden")
+        #expect(Twin(name: "...", source: .sample(kind: .electron)).fileSafeName.hasPrefix("Twin "))
+        let long = Twin(name: String(repeating: "x", count: 400), source: .sample(kind: .electron))
+        #expect(long.fileSafeName.count == 100)
+    }
+
+    @Test func namesThatShareAFileAreTaken() {
+        let app = AppInfo.sample(kind: .electron)
+        let work = Twin(name: "Claude Work", source: app)
+        let twins = [work, Twin(name: "A/B", source: app)]
+        #expect(Twin.nameIsTaken("Claude Work", in: twins))
+        #expect(Twin.nameIsTaken("claude work ", in: twins), "file names ignore case and outer spaces")
+        #expect(Twin.nameIsTaken("A:B", in: twins), "both become A-B on disk")
+        #expect(!Twin.nameIsTaken("Claude Home", in: twins))
+        #expect(!Twin.nameIsTaken("CLAUDE WORK", in: twins, ignoring: work.id), "a twin may keep its own name")
+    }
+
+    @Test func damagedStoreIsSetAsideNotOverwritten() throws {
+        let fx = try Fixtures(); defer { fx.cleanUp() }
+        let store = TwinStore(url: fx.paths.storeURL)
+        try FileManager.default.createDirectory(at: fx.paths.supportDirectory, withIntermediateDirectories: true)
+        try Data("{ not json".utf8).write(to: fx.paths.storeURL)
+
+        #expect(throws: TwinStore.DamagedFile.self) { try store.load() }
+        let files = try FileManager.default.contentsOfDirectory(atPath: fx.paths.supportDirectory.path)
+        #expect(files.count == 1 && files[0].hasPrefix("twins.damaged-"), "\(files)")
+        let kept = try String(contentsOf: fx.paths.supportDirectory.appending(path: files[0]), encoding: .utf8)
+        #expect(kept == "{ not json")
+        #expect(try store.load().isEmpty, "the next start begins with a fresh list")
+    }
+
     @Test func badgeTextUsesLastWord() {
         #expect(BadgeIcon.badgeText(for: "Claude 2") == "2")
         #expect(BadgeIcon.badgeText(for: "WeChat work") == "W")
@@ -225,6 +272,14 @@ struct CatalogTests {
         try FileManager.default.moveItem(at: try fx.makeApp("Twin", bundleID: "com.example.twin"),
                                          to: excluded.appending(path: "Twin.app"))
         #expect(AppCatalog.scan([fx.root], excluding: [excluded]).map(\.name) == ["Keep"])
+    }
+
+    @Test func exclusionMatchesWholeFolderNames() throws {
+        // Excluding ".../Twinly" must not hide a sibling such as ".../TwinlyNotes.app".
+        let fx = try Fixtures(); defer { fx.cleanUp() }
+        try fx.makeApp("TwinlyNotes", bundleID: "com.example.notes")
+        let apps = AppCatalog.scan([fx.root], excluding: [fx.root.appending(path: "Twinly")])
+        #expect(apps.map(\.name) == ["TwinlyNotes"])
     }
 
     @Test func suggestedNameCountsUp() {

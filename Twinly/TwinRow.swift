@@ -101,7 +101,7 @@ private struct TwinMenuItems: View {
         }
         Divider()
         Button("Rename…") {
-            if let name = Dialogs.askForName(current: twin.name) {
+            if let name = Dialogs.askForName(current: twin.name, problem: { model.nameProblem($0, ignoring: twin.id) }) {
                 Task { await model.rename(twin, to: name) }
             }
         }

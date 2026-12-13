@@ -31,7 +31,7 @@ public enum AppInspector {
         let name = (plist["CFBundleDisplayName"] as? String)
             ?? (plist["CFBundleName"] as? String)
             ?? url.deletingPathExtension().lastPathComponent
-        let version = (plist["CFBundleShortVersionString"] as? String) ?? (plist["CFBundleVersion"] as? String) ?? "?"
+        let version = version(in: plist)
         let executableName = (plist["CFBundleExecutable"] as? String) ?? url.deletingPathExtension().lastPathComponent
         let entitlements = readEntitlements(of: url)
 
@@ -47,9 +47,12 @@ public enum AppInspector {
         )
     }
 
-    /// Classification order matters: an Electron app may also be sandboxed (Mac App Store builds),
-    /// and `--user-data-dir` is the cleaner option whenever it is available.
+    /// Classification order matters: an Electron app may also be sandboxed (Mac App Store builds). The sandbox
+    /// stops it from writing to a data folder outside its own container, so `--user-data-dir` can't work there;
+    /// a copy with its own container can.
     static func classify(bundle url: URL, entitlements: [String: PropertyListValue]) -> AppKind {
+        if entitlements["com.apple.security.app-sandbox"]?.boolValue == true { return .sandboxed }
+
         let frameworks = url.appending(path: "Contents/Frameworks")
         let names = (try? FileManager.default.contentsOfDirectory(atPath: frameworks.path)) ?? []
 
@@ -61,8 +64,27 @@ public enum AppInspector {
             if FileManager.default.fileExists(atPath: helpers.path) { return .chromium }
         }
 
-        if entitlements["com.apple.security.app-sandbox"]?.boolValue == true { return .sandboxed }
         return .native
+    }
+
+    /// Just the app's version, without the cost of a full inspection. `nil` when the app is gone.
+    public static func version(of url: URL) -> String? {
+        guard let data = try? Data(contentsOf: url.appending(path: "Contents/Info.plist")),
+              let plist = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any]
+        else { return nil }
+        return version(in: plist)
+    }
+
+    /// "1.2.3 (456)": the build number is included because some updates change only that.
+    private static func version(in plist: [String: Any]) -> String {
+        let short = plist["CFBundleShortVersionString"] as? String
+        let build = plist["CFBundleVersion"] as? String
+        switch (short, build) {
+        case let (short?, build?) where short != build: return "\(short) (\(build))"
+        case let (short?, _): return short
+        case let (nil, build?): return build
+        case (nil, nil): return "?"
+        }
     }
 
     static func isVSCodeFamily(_ url: URL) -> Bool {
