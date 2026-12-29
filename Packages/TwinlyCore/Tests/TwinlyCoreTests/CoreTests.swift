@@ -141,9 +141,9 @@ struct CloneTests {
         #expect(result["com.apple.security.application-groups"] == .array([.string("TEAM.com.vendor.app")]))
     }
 
-    @Test func cloneInfoGetsNewIdentity() {
+    @Test func cloneInfoGetsNewIdentity() throws {
         let twin = Twin(name: "WeChat Work", source: .sample(kind: .sandboxed, bundleID: "com.tencent.xinWeChat"))
-        let info = BundleBuilder.cloneInfo(
+        let info = try BundleBuilder.cloneInfo(
             ["CFBundleIdentifier": "com.tencent.xinWeChat", "CFBundleIconName": "AppIcon", "SUFeedURL": "https://x"],
             twin: twin
         )
@@ -287,5 +287,11 @@ struct CatalogTests {
         #expect(AppCatalog.suggestedName(for: app, existing: []) == "Claude 2")
         let taken = [Twin(name: "Claude 2", source: app), Twin(name: "Claude 3", source: app)]
         #expect(AppCatalog.suggestedName(for: app, existing: taken) == "Claude 4")
+    }
+
+    @Test func suggestedNameIgnoresCase() {
+        // "claude 2" and "Claude 2" would be the same file, so creating the second one is refused.
+        let app = AppInfo.sample(kind: .electron, name: "Claude")
+        #expect(AppCatalog.suggestedName(for: app, existing: [Twin(name: "claude 2", source: app)]) == "Claude 3")
     }
 }

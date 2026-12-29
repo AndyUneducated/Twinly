@@ -17,7 +17,7 @@ public enum TwinRuntime {
     /// Brings a running twin to the front, or starts it.
     public static func open(_ plan: LaunchPlan) async throws {
         if let running = runningApplication(for: plan) {
-            running.activate()
+            bringForward(running)
             return
         }
         let configuration = NSWorkspace.OpenConfiguration()
@@ -42,13 +42,20 @@ public enum TwinRuntime {
     /// the same bundle identifier.
     public static func openOriginal(appURL: URL) async throws {
         if let running = runningOriginal(appURL: appURL) {
-            running.activate()
+            bringForward(running)
             return
         }
         let configuration = NSWorkspace.OpenConfiguration()
         configuration.createsNewApplicationInstance = true
         configuration.activates = true
         _ = try await NSWorkspace.shared.openApplication(at: appURL, configuration: configuration)
+    }
+
+    /// Since macOS 14 an app only comes to the front if the active app lets it. Twinly is the active app
+    /// while its menu is open, so it has to hand activation over; a bare `activate()` can be ignored.
+    private static func bringForward(_ app: NSRunningApplication) {
+        if let twinly = NSApp, twinly.isActive { twinly.yieldActivation(to: app) }
+        app.activate()
     }
 
     public static func quit(_ plan: LaunchPlan) {

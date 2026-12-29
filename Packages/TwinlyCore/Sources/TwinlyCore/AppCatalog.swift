@@ -48,10 +48,12 @@ public enum AppCatalog {
     }
 
     /// "Claude 2", then "Claude 3" if that name is taken, and so on.
+    /// Uses the same rule as creating a twin, so a suggestion is never refused as a duplicate.
     public static func suggestedName(for app: AppInfo, existing: [Twin]) -> String {
-        let names = Set(existing.map(\.name))
+        // File-safe names are cut at 100 characters; a longer name would lose its number and never be free.
+        let base = app.name.prefix(90)
         var number = 2
-        while names.contains("\(app.name) \(number)") { number += 1 }
-        return "\(app.name) \(number)"
+        while Twin.nameIsTaken("\(base) \(number)", in: existing) { number += 1 }
+        return "\(base) \(number)"
     }
 }

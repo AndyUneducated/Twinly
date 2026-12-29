@@ -13,7 +13,7 @@
 ![macOS](https://img.shields.io/badge/macOS-15%2B-000000?logo=apple&logoColor=white)
 ![Xcode](https://img.shields.io/badge/Xcode-27-1575F9?logo=xcode&logoColor=white)
 ![XcodeGen](https://img.shields.io/badge/XcodeGen-project.yml-6E5494)
-![Swift Testing](https://img.shields.io/badge/Swift%20Testing-42%20tests-34C759)
+![Swift Testing](https://img.shields.io/badge/Swift%20Testing-62%20tests-34C759)
 ![Version](https://img.shields.io/badge/version-0.1.2-0A84FF)
 [![License](https://img.shields.io/badge/license-All%20rights%20reserved-lightgrey)](LICENSE)
 [![Tests](https://github.com/AndyUneducated/Twinly/actions/workflows/ci.yml/badge.svg)](https://github.com/AndyUneducated/Twinly/actions/workflows/ci.yml)
@@ -29,10 +29,11 @@
 - 👯 **Twins, not hacks**: each twin has its own accounts, settings, cookies and history. The original app is never modified.
 - 🧠 **Picks the method for you**: Twinly looks inside the app and chooses how to isolate it (see [How it works](#-how-it-works)).
 - 🚀 **Launch from anywhere**: every twin is a real app in `~/Applications/Twinly`, so it works from the menu bar, Spotlight, Launchpad and the Dock.
-- 🏷️ **Easy to tell apart**: twins get the original icon with a coloured badge (`2`, `W` for "Work", …).
+- 🏷️ **Easy to tell apart**: twins get the original icon with a badge, each in its own colour: the number the name ends in (`Claude 2`, `claude2@example.com` → `2`) or its first letter (`W` for "Work").
 - 🟢 **Live status**: see which twins are running; click a running twin to bring it forward.
 - 🔄 **Update aware**: when a copied app (such as WeChat) updates, Twinly offers a one-click rebuild that keeps your data.
-- 🧹 **Clean removal**: deleting a twin removes its launcher and, if you want, moves its data to the Bin.
+- 🧹 **Clean removal**: deleting a twin removes its launcher and, if you want, moves its data to the Bin. Data you kept is listed in the menu, so it is not forgotten.
+- 🛟 **Hard to lose**: every twin app carries its own entry of the twin list. If the list file is damaged, Twinly rebuilds it from the apps; work cut short by a quit or crash is tidied up at the next start.
 
 ## ✅ Tested apps
 
@@ -99,12 +100,12 @@ flowchart TB
     subgraph App["Twinly.app (SwiftUI, menu bar)"]
         MV[MenuView<br/>TwinRow]
         AV[AddTwinView]
-        M[TwinlyModel<br/>@Observable]
         MV --> M
         AV --> M
     end
 
     subgraph Core["TwinlyCore (Swift package)"]
+        M[TwinlyModel<br/>@Observable]
         AI[AppInspector<br/>classify bundle]
         AC[AppCatalog<br/>installed apps]
         LP[LaunchPlanner<br/>what to start]
@@ -128,7 +129,7 @@ flowchart TB
     ST --> FS
 ```
 
-`TwinlyCore` holds all the logic and has no UI, so it is tested on its own. The app layer is views plus one observable model.
+`TwinlyCore` holds all the logic, including the observable model, and has no UI, so it is tested on its own: the model's actions (add, rename, delete, repair) run in tests against real files with a stand-in for running apps. The app layer is only views.
 
 ### Telling a twin apart from the original
 
@@ -146,7 +147,7 @@ A data-folder twin runs the *same executable* as the original app, so Twinly rea
 ## ⚠️ Known limitations
 
 - **Start order for data-folder twins.** The twin and the original share one bundle ID, so while only the twin runs, clicking the original's Dock icon brings the *twin* forward. Open the original first, or use **⋯ → Open Original** in Twinly.
-- **Copied apps don't self-update.** When the original updates, the twin shows **Update**; click it to rebuild. Your data is kept.
+- **Copied apps don't self-update.** When the original updates, the twin shows **Update**; click it to rebuild. Your data is kept. The rebuilt copy has a new ad hoc signature, so macOS may ask again for permissions you had granted it (camera, microphone, screen recording).
 - **Copies are modified apps.** Some vendors may not allow modified copies. Use the sandboxed-copy method at your own risk.
 - **Browser sign-in can land in the wrong copy.** Apps that sign in through the browser (`claude://`, `cursor://`) hand the result to whichever copy macOS picks. Quit the original while signing in to the twin; after that both keep their own sessions.
 - **Sandbox containers are protected by macOS.** Twinly can't delete a copied twin's container itself; it selects it in Finder so you can drag it to the Bin.
@@ -190,7 +191,7 @@ xcodegen generate && open Twinly.xcodeproj
 cd Packages/TwinlyCore && swift test
 ```
 
-40 unit and integration tests cover app classification, launch plans, entitlement and Info.plist rewriting, launcher scripts, the process-argument parser, storage (including a damaged list file), twin name clashes, and building real signed launcher and clone bundles. Tests for specific installed apps skip themselves when the app is missing.
+60 unit and integration tests cover app classification, launch plans, entitlement and Info.plist rewriting, launcher scripts, the process-argument parser, storage (a damaged list file, a list from a newer version), badge text and colours, twin name clashes, leftover data, building real signed launcher and clone bundles, and the model's actions: add, rename (with roll-back), delete, rebuilding a damaged list from the twin apps, and tidying up after an interrupted build or rename. Tests for specific installed apps skip themselves when the app is missing.
 
 2 end-to-end tests launch real twins of Claude, Cursor, Chrome and WeChat next to the originals, check that each is detected and isolated, then quit only the twins. They open windows, so they only run on request:
 
@@ -206,10 +207,10 @@ scripts/ui-smoke.sh
 
 ```text
 Packages/TwinlyCore/
-├── Sources/TwinlyCore/   AppInspector, AppCatalog, LaunchPlanner, BundleBuilder,
-│                         TwinRuntime, TwinStore, BadgeIcon, ProcessArguments
-└── Tests/TwinlyCoreTests/ CoreTests, IntegrationTests, EndToEndTests
-Twinly/                   SwiftUI app: menu, Add window, model, dialogs
+├── Sources/TwinlyCore/   TwinlyModel, AppInspector, AppCatalog, LaunchPlanner, BundleBuilder,
+│                         TwinRuntime, TwinStore, BadgeIcon, Leftovers, ProcessArguments
+└── Tests/TwinlyCoreTests/ CoreTests, ModelTests, LeftoverTests, IntegrationTests, EndToEndTests
+Twinly/                   SwiftUI app: menu, Add window, dialogs
 scripts/                  build.sh, ui-smoke.sh, make-icon.swift, window-shot.swift
 ```
 

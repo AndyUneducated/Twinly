@@ -52,6 +52,68 @@ public struct BundleBuilder: Sendable {
     private static let lsregister =
         "/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
 
+    // MARK: - The twin's record inside its app
+
+    /// Every twin app carries its own entry of the twin list in its Info.plist. If the list file is lost
+    /// or damaged, the list is rebuilt from the apps, and each twin finds its data folder again.
+    static let recordKey = "TwinlyTwin"
+
+    static func record(of twin: Twin) throws -> String {
+        String(decoding: try TwinStore.encoder.encode(twin), as: UTF8.self)
+    }
+
+    static func recordedTwin(in bundle: URL) -> Twin? {
+        guard let data = try? Data(contentsOf: bundle.appending(path: "Contents/Info.plist")),
+              let info = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any],
+              let record = info[recordKey] as? String
+        else { return nil }
+        return try? TwinStore.decoder.decode(Twin.self, from: Data(record.utf8))
+    }
+
+    /// The twins whose apps are in `~/Applications/Twinly`, oldest first.
+    public func recoverTwins() -> [Twin] {
+        var seen = Set<UUID>()
+        return visibleApps()
+            .compactMap(Self.recordedTwin)
+            .filter { seen.insert($0.id).inserted }
+            .sorted { $0.createdAt < $1.createdAt }
+    }
+
+    /// Tidies up after Twinly quit or crashed in the middle of a build or a rename. Call once at start,
+    /// before anything is built.
+    /// - A half-built app (`.staging-…`) is removed; a copied app can be a gigabyte of hidden files.
+    /// - An app moved aside for a rename (`.renaming-…`) is put back if its twin has no app, and removed if
+    ///   the twin got its new one. With no twin to go by it is left alone: it may be the only copy.
+    public func cleanUpInterruptedWork(twins: [Twin]) {
+        let fm = FileManager.default
+        for name in (try? fm.contentsOfDirectory(atPath: paths.applicationsDirectory.path)) ?? [] {
+            let item = paths.applicationsDirectory.appending(path: name)
+            if name.hasPrefix(".staging-") {
+                try? fm.removeItem(at: item)
+            } else if name.hasPrefix(Self.parkedPrefix) {
+                let owner = twins.first { parkedBundle(for: $0).lastPathComponent == name }
+                if let owner, !fm.fileExists(atPath: paths.appBundle(for: owner).path) {
+                    try? fm.moveItem(at: item, to: paths.appBundle(for: owner))
+                } else if owner != nil {
+                    try? fm.removeItem(at: item)
+                }
+            }
+        }
+    }
+
+    private static let parkedPrefix = ".renaming-"
+
+    /// Where a twin's app waits while a rename that only changes upper and lower case rebuilds it.
+    public func parkedBundle(for twin: Twin) -> URL {
+        paths.applicationsDirectory.appending(path: "\(Self.parkedPrefix)\(twin.shortID).app")
+    }
+
+    private func visibleApps() -> [URL] {
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: paths.applicationsDirectory.path)) ?? []
+        return names.filter { !$0.hasPrefix(".") && $0.hasSuffix(".app") }
+            .map { paths.applicationsDirectory.appending(path: $0) }
+    }
+
     // MARK: - Launcher
 
     func makeLauncher(_ twin: Twin, at bundle: URL) throws {
@@ -76,7 +138,7 @@ public struct BundleBuilder: Sendable {
             "CFBundleIconFile": Self.iconFileName,
             "CFBundleShortVersionString": "1.0",
             "LSUIElement": true,
-            "TwinlyTwinID": twin.id.uuidString,
+            Self.recordKey: try Self.record(of: twin),
         ]
         try PropertyListSerialization.data(fromPropertyList: info, format: .xml, options: 0)
             .write(to: contents.appending(path: "Info.plist"))
@@ -120,7 +182,7 @@ public struct BundleBuilder: Sendable {
         guard var info = try PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any] else {
             throw InspectionError.missingInfoPlist(bundle)
         }
-        info = Self.cloneInfo(info, twin: twin)
+        info = try Self.cloneInfo(info, twin: twin)
         try PropertyListSerialization.data(fromPropertyList: info, format: .xml, options: 0).write(to: plistURL)
         try writeIcon(for: twin, into: contents.appending(path: "Resources"))
 
@@ -134,7 +196,7 @@ public struct BundleBuilder: Sendable {
         try Shell.run("/usr/bin/codesign", ["--force", "--sign", "-", "--entitlements", entitlementsFile.path, bundle.path])
     }
 
-    static func cloneInfo(_ info: [String: Any], twin: Twin) -> [String: Any] {
+    static func cloneInfo(_ info: [String: Any], twin: Twin) throws -> [String: Any] {
         var info = info
         info["CFBundleIdentifier"] = twin.cloneBundleIdentifier
         info["CFBundleName"] = twin.name
@@ -142,7 +204,7 @@ public struct BundleBuilder: Sendable {
         info["CFBundleIconFile"] = iconFileName
         info.removeValue(forKey: "CFBundleIconName") // otherwise the asset catalog icon wins over ours
         info.removeValue(forKey: "SUFeedURL") // a copy must not update itself; Twinly rebuilds it instead
-        info["TwinlyTwinID"] = twin.id.uuidString
+        info[recordKey] = try record(of: twin)
         return info
     }
 
@@ -166,7 +228,7 @@ public struct BundleBuilder: Sendable {
         try BadgeIcon.writeICNS(
             sourceApp: twin.sourceAppURL,
             text: BadgeIcon.badgeText(for: twin.name),
-            color: BadgeIcon.badgeColor(for: twin.id),
+            color: BadgeIcon.badgeColor(for: twin),
             to: resources.appending(path: "\(Self.iconFileName).icns")
         )
     }

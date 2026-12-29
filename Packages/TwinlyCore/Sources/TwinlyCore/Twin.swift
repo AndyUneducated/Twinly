@@ -13,12 +13,16 @@ public struct Twin: Codable, Identifiable, Hashable, Sendable {
     public var isVSCodeFamily: Bool
     public var executableName: String
     public var createdAt: Date
+    /// Which palette colour the icon badge uses. Chosen when the twin is made so that twins get different
+    /// colours; `nil` in lists written before this existed.
+    public var badgeColorIndex: Int?
 
     public init(
         id: UUID = UUID(),
         name: String,
         source: AppInfo,
-        createdAt: Date = .now
+        createdAt: Date = .now,
+        badgeColorIndex: Int? = nil
     ) {
         self.id = id
         self.name = name
@@ -29,6 +33,7 @@ public struct Twin: Codable, Identifiable, Hashable, Sendable {
         self.isVSCodeFamily = source.isVSCodeFamily
         self.executableName = source.executableURL.lastPathComponent
         self.createdAt = createdAt
+        self.badgeColorIndex = badgeColorIndex
     }
 
     public var sourceAppURL: URL { URL(filePath: sourceAppPath) }
@@ -54,7 +59,11 @@ public struct Twin: Codable, Identifiable, Hashable, Sendable {
             .replacingOccurrences(of: ":", with: "-")
             .trimmingCharacters(in: .whitespacesAndNewlines)
         while cleaned.hasPrefix(".") { cleaned.removeFirst() }
-        return String(cleaned.prefix(100)).trimmingCharacters(in: .whitespacesAndNewlines)
+        cleaned = String(cleaned.prefix(100))
+        // A file name may be 255 bytes, not characters: 100 Chinese characters are 300 bytes.
+        // 240 leaves room for ".app".
+        while cleaned.utf8.count > 240 { cleaned.removeLast() }
+        return cleaned.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     /// Two twins can't share a name: their apps would be the same file in `~/Applications/Twinly`.

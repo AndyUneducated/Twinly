@@ -4,16 +4,34 @@ import UniformTypeIdentifiers
 
 /// Draws the source app's icon with a small coloured badge, so twins are easy to tell apart in the Dock.
 public enum BadgeIcon {
-    /// The badge text: the last word's first character ("Claude 2" → "2", "WeChat Work" → "W").
+    /// The badge text, taken from the last word of the name: its number if it ends in one
+    /// ("Claude 2" → "2", "Chrome 12" → "12"), otherwise its first character ("WeChat Work" → "W").
+    /// A name that is an email address counts up to the "@", so "claude2@example.com" → "2" and five accounts
+    /// of one app don't all get the same letter.
     public static func badgeText(for name: String) -> String {
-        let last = name.split(separator: " ").last.map(String.init) ?? name
-        return last.first.map { String($0).uppercased() } ?? "2"
+        guard let last = name.split(separator: " ").last else { return "2" }
+        let word = last.split(separator: "@").first ?? last
+        let digits = String(word.reversed().prefix { $0.isASCII && $0.isNumber }.reversed())
+        if !digits.isEmpty { return String(digits.suffix(2)) }
+        return word.first.map { String($0).uppercased() } ?? "2"
     }
 
-    /// A stable colour per twin, picked from a small palette.
-    public static func badgeColor(for id: UUID) -> NSColor {
-        let palette: [NSColor] = [.systemBlue, .systemOrange, .systemGreen, .systemPink, .systemPurple, .systemTeal, .systemRed]
-        return palette[Int(id.uuid.0) % palette.count]
+    static let palette: [NSColor] = [.systemBlue, .systemOrange, .systemGreen, .systemPink, .systemPurple, .systemTeal, .systemRed]
+
+    /// The twin's palette slot: the one chosen for it, or (older twins) one derived from its ID.
+    public static func colorIndex(for twin: Twin) -> Int {
+        if let index = twin.badgeColorIndex, palette.indices.contains(index) { return index }
+        return Int(twin.id.uuid.0) % palette.count
+    }
+
+    public static func badgeColor(for twin: Twin) -> NSColor { palette[colorIndex(for: twin)] }
+
+    /// The palette slot the fewest of these twins use, so a new twin looks different from the others
+    /// for as long as there are colours left.
+    public static func leastUsedColorIndex(among twins: [Twin]) -> Int {
+        var uses = [Int](repeating: 0, count: palette.count)
+        for twin in twins { uses[colorIndex(for: twin)] += 1 }
+        return uses.indices.min { uses[$0] < uses[$1] } ?? 0
     }
 
     /// Renders the badged icon into a bitmap of `pixels` × `pixels`. Works without a window server session.
@@ -49,9 +67,9 @@ public enum BadgeIcon {
         return rep.cgImage
     }
 
-    /// Writes a badged `.icns` (256 and 512 px) for a bundle's `Resources` folder.
+    /// Writes a badged `.icns` (256, 512 and 1024 px) for a bundle's `Resources` folder.
     public static func writeICNS(sourceApp: URL, text: String, color: NSColor, to url: URL) throws {
-        let images = [256, 512].compactMap { render(sourceApp: sourceApp, text: text, color: color, pixels: $0) }
+        let images = [256, 512, 1024].compactMap { render(sourceApp: sourceApp, text: text, color: color, pixels: $0) }
         guard !images.isEmpty,
               let destination = CGImageDestinationCreateWithURL(
                   url as CFURL, UTType.icns.identifier as CFString, images.count, nil)

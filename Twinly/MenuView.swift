@@ -24,6 +24,9 @@ struct MenuView: View {
                 .frame(maxHeight: 380)
                 .fixedSize(horizontal: false, vertical: true)
             }
+            if !model.leftovers.isEmpty {
+                LeftoverBanner(count: model.leftovers.count) { model.revealLeftovers() }
+            }
             if let message = model.errorMessage {
                 ErrorBanner(message: message) { model.errorMessage = nil }
             }
@@ -34,6 +37,7 @@ struct MenuView: View {
         .onAppear {
             model.refreshRunning()
             model.refreshLoginItem()
+            model.refreshLeftovers()
         }
     }
 
@@ -90,6 +94,28 @@ struct MenuView: View {
     private func showAddWindow() {
         openWindow(id: WindowID.add)
         WindowPresenter.bringToFront(title: WindowID.addTitle)
+    }
+}
+
+/// Data of deleted twins that is still on disk. Twinly only points at it; removing it is the user's call.
+private struct LeftoverBanner: View {
+    let count: Int
+    let show: () -> Void
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "externaldrive").foregroundStyle(.secondary)
+            Text(count == 1 ? "1 data folder of a deleted twin" : "\(count) data folders of deleted twins")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            Spacer(minLength: 0)
+            Button("Show", action: show)
+                .buttonStyle(.link)
+                .font(.caption)
+                .help("Selects them in Finder. Drag them to the Bin if you no longer need the data.")
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 6)
     }
 }
 

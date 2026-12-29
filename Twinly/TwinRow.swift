@@ -9,26 +9,13 @@ struct TwinRow: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            Image(nsImage: model.icon(for: twin))
-                .resizable()
-                .frame(width: 30, height: 30)
-                .overlay(alignment: .topTrailing) {
-                    if model.isRunning(twin) {
-                        Circle()
-                            .fill(.green)
-                            .frame(width: 8, height: 8)
-                            .overlay(Circle().stroke(.background, lineWidth: 1.5))
-                            .help("Running")
-                    }
-                }
-
-            VStack(alignment: .leading, spacing: 1) {
-                Text(twin.name).lineLimit(1)
-                Text(subtitle)
-                    .font(.caption)
-                    .foregroundStyle(subtitleIsWarning ? AnyShapeStyle(.orange) : AnyShapeStyle(.secondary))
-                    .lineLimit(1)
-            }
+            // The row opens on a tap gesture, which VoiceOver can't see. Only this part is exposed as
+            // a button, so "Update" and "⋯" stay separate elements.
+            iconAndName
+                .accessibilityElement(children: .combine)
+                .accessibilityLabel("\(twin.name), \(subtitle)")
+                .accessibilityAddTraits(.isButton)
+                .accessibilityAction { Task { await model.open(twin) } }
 
             Spacer(minLength: 4)
 
@@ -50,6 +37,31 @@ struct TwinRow: View {
         .onTapGesture { Task { await model.open(twin) } }
         .contextMenu { TwinMenuItems(twin: twin) }
         .disabled(model.isBusy(twin))
+    }
+
+    private var iconAndName: some View {
+        HStack(spacing: 10) {
+            Image(nsImage: model.icon(for: twin))
+                .resizable()
+                .frame(width: 30, height: 30)
+                .overlay(alignment: .topTrailing) {
+                    if model.isRunning(twin) {
+                        Circle()
+                            .fill(.green)
+                            .frame(width: 8, height: 8)
+                            .overlay(Circle().stroke(.background, lineWidth: 1.5))
+                            .help("Running")
+                    }
+                }
+
+            VStack(alignment: .leading, spacing: 1) {
+                Text(twin.name).lineLimit(1)
+                Text(subtitle)
+                    .font(.caption)
+                    .foregroundStyle(subtitleIsWarning ? AnyShapeStyle(.orange) : AnyShapeStyle(.secondary))
+                    .lineLimit(1)
+            }
+        }
     }
 
     private var sourceName: String {

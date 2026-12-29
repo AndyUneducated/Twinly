@@ -44,6 +44,7 @@ struct AddTwinView: View {
                 Spacer()
                 Button("Cancel") { close() }
                     .keyboardShortcut(.cancelAction)
+                    .disabled(creating) // closing now would hide a failure message
                 Button(creating ? "Creating…" : "Create Twin", action: create)
                     .keyboardShortcut(.defaultAction)
                     .disabled(!canCreate)
@@ -51,7 +52,7 @@ struct AddTwinView: View {
         }
         .padding(20)
         .frame(width: 460, height: 560)
-        .onExitCommand { close() } // Escape, even while the search field has focus
+        .onExitCommand { if !creating { close() } } // Escape, even while the search field has focus
         .task { await loadApps() }
         .onChange(of: selection) { _, _ in
             problem = nil
