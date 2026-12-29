@@ -14,7 +14,7 @@
 ![Xcode](https://img.shields.io/badge/Xcode-27-1575F9?logo=xcode&logoColor=white)
 ![XcodeGen](https://img.shields.io/badge/XcodeGen-project.yml-6E5494)
 ![Swift Testing](https://img.shields.io/badge/Swift%20Testing-62%20tests-34C759)
-![Version](https://img.shields.io/badge/version-0.1.2-0A84FF)
+![Version](https://img.shields.io/badge/version-0.1.3-0A84FF)
 [![License](https://img.shields.io/badge/license-All%20rights%20reserved-lightgrey)](LICENSE)
 [![Tests](https://github.com/AndyUneducated/Twinly/actions/workflows/ci.yml/badge.svg)](https://github.com/AndyUneducated/Twinly/actions/workflows/ci.yml)
 
