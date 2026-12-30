@@ -185,6 +185,14 @@ For development:
 xcodegen generate && open Twinly.xcodeproj
 ```
 
+To build the archive attached to each release:
+
+```bash
+scripts/release.sh
+```
+
+This writes `build/Twinly-<version>.zip` and its SHA-256 file. The version is `MARKETING_VERSION` in `project.yml`.
+
 ## 🧪 Tests
 
 ```bash
